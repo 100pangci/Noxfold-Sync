@@ -187,7 +187,11 @@ jobs:
           set -eu
           unset ANDROID_NDK_HOME
           git config --global --add safe.directory '*'
-          ./gradlew --no-daemon buildNative lint${{ inputs.buildType }} assemble${{ inputs.buildType }} ${{ inputs.gradleOptions }}
+          TEST_TASKS=""
+          if [ "${{ inputs.buildType }}" = "Debug" ]; then
+            TEST_TASKS="testDebugUnitTest"
+          fi
+          ./gradlew --no-daemon buildNative lint${{ inputs.buildType }} assemble${{ inputs.buildType }} ${TEST_TASKS} ${{ inputs.gradleOptions }}
 
       - name: Save prebuilt native libraries to cache
         run: |
