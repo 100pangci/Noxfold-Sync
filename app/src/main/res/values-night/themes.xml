@@ -1,12 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-
-    <!-- Dialog themes -->
-    <eat-comment/>
-
-    <style name="Theme.Syncthing.Dialog" parent="Theme.AppCompat.Dialog.Alert">
-        <item name="colorAccent">@color/light_blue</item>
-        <item name="android:windowBackground">@color/blue_grey</item>
-        <item name="android:textColor">?attr/colorControlNormal</item>
-    </style>
+    <style name="Theme.Syncthing" parent="@android:style/Theme.Material.NoActionBar" />
 </resources>

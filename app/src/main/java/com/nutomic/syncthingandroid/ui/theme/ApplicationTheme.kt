@@ -1,7 +1,12 @@
 package com.nutomic.syncthingandroid.ui.theme
 
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.SharedPreferences
 import android.os.Build
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -22,8 +27,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.preference.PreferenceManager
 import com.nutomic.syncthingandroid.service.Constants
 
-/** App theme pref value meaning "AMOLED black". Not an AppCompatDelegate mode. */
+/** Theme preference values matching `R.array.app_theme_values`. */
+const val APP_THEME_FOLLOW_SYSTEM = -1
+const val APP_THEME_LIGHT = 1
+const val APP_THEME_DARK = 2
+
+/** App theme pref value meaning "AMOLED black". */
 const val APP_THEME_AMOLED = 3
+
+private val LIGHT_SCRIM = android.graphics.Color.argb(0xe6, 0xFF, 0xFF, 0xFF)
+private val DARK_SCRIM = android.graphics.Color.argb(0x80, 0x1b, 0x1b, 0x1b)
 
 /**
  * True while the pure AMOLED theme is active. Surfaces that deliberately keep a
@@ -48,13 +61,13 @@ private fun rememberAppThemePref(): Int {
     val prefs = PreferenceManager.getDefaultSharedPreferences(context)
     var pref by remember {
         mutableIntStateOf(
-            prefs.getString(Constants.PREF_APP_THEME, "")?.toIntOrNull() ?: 0
+            prefs.getString(Constants.PREF_APP_THEME, "")?.toIntOrNull() ?: APP_THEME_FOLLOW_SYSTEM
         )
     }
     DisposableEffect(prefs) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
             if (key == Constants.PREF_APP_THEME) {
-                pref = sp.getString(Constants.PREF_APP_THEME, "")?.toIntOrNull() ?: 0
+                pref = sp.getString(Constants.PREF_APP_THEME, "")?.toIntOrNull() ?: APP_THEME_FOLLOW_SYSTEM
             }
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
@@ -86,11 +99,26 @@ fun ApplicationTheme(
 ) {
     val appTheme = rememberAppThemePref()
     val isDarkTheme = when (appTheme) {
-        1 -> false
-        2, APP_THEME_AMOLED -> true
+        APP_THEME_LIGHT -> false
+        APP_THEME_DARK, APP_THEME_AMOLED -> true
         else -> isSystemInDarkTheme()
     }
     val context = LocalContext.current
+    val activity = remember(context) { context.findComponentActivity() }
+    DisposableEffect(activity, isDarkTheme) {
+        activity?.enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT,
+            ) { isDarkTheme },
+            navigationBarStyle = SystemBarStyle.auto(
+                LIGHT_SCRIM,
+                DARK_SCRIM,
+            ) { isDarkTheme },
+        )
+        onDispose {}
+    }
+
     val baseScheme =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             if (isDarkTheme)
@@ -113,4 +141,10 @@ fun ApplicationTheme(
             content = content
         )
     }
+}
+
+private tailrec fun Context.findComponentActivity(): ComponentActivity? = when (this) {
+    is ComponentActivity -> this
+    is ContextWrapper -> baseContext.findComponentActivity()
+    else -> null
 }

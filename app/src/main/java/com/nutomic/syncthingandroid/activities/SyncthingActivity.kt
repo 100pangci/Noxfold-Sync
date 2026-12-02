@@ -4,9 +4,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
-import android.os.Bundle
 import android.os.IBinder
-import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.ComponentActivity
 import com.nutomic.syncthingandroid.service.RestApi
 import com.nutomic.syncthingandroid.service.SyncthingService
 import com.nutomic.syncthingandroid.service.SyncthingServiceBinder
@@ -15,7 +14,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 /**
  * Connects to [SyncthingService] and provides access to it.
  */
-abstract class SyncthingActivity : ThemedAppCompatActivity(), ServiceConnection {
+abstract class SyncthingActivity : ComponentActivity(), ServiceConnection {
 
     /**
      * Notified whenever the service connection is established or dropped, so

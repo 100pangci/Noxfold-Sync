@@ -8,7 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import android.util.Log
-import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -34,7 +34,7 @@ import java.util.Locale
  * The intro UI now lives in
  * [com.nutomic.syncthingandroid.ui.screens.photoshoot.PhotoShootIntroScreen].
  */
-class PhotoShootActivity : ThemedAppCompatActivity() {
+class PhotoShootActivity : ComponentActivity() {
 
     private var lastPhotoUri: Uri? by androidx.compose.runtime.mutableStateOf(null)
 

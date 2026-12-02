@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.util.Log
 import android.widget.Toast
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -24,7 +25,6 @@ import com.nutomic.syncthingandroid.R
 import com.nutomic.syncthingandroid.SyncthingApp
 import com.nutomic.syncthingandroid.activities.MainActivity
 import com.nutomic.syncthingandroid.ui.screens.onboarding.OnboardingPage
-import com.nutomic.syncthingandroid.activities.ThemedAppCompatActivity
 import com.nutomic.syncthingandroid.service.Constants
 import com.nutomic.syncthingandroid.service.SyncthingRunnable.ExecutableNotFoundException
 import com.nutomic.syncthingandroid.ui.theme.ApplicationTheme
@@ -52,7 +52,7 @@ data class OnboardingUiState(
     val keyGenerationStatus: String = "",
 ) : Serializable
 
-class OnboardingActivity : ThemedAppCompatActivity() {
+class OnboardingActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "OnboardingActivity"
@@ -137,7 +137,6 @@ class OnboardingActivity : ThemedAppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // TODO: move to ThemedAppCompatActivity when every activity is compose
         enableEdgeToEdge()
         prefs = (application as SyncthingApp).preferences
 
@@ -262,7 +261,7 @@ class OnboardingActivity : ThemedAppCompatActivity() {
 
     override fun onRequestPermissionsResult(
         requestCode: Int,
-        permissions: Array<out String>,
+        permissions: Array<String>,
         grantResults: IntArray,
     ) {
         if (requestCode == REQUEST_WRITE_STORAGE) {

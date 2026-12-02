@@ -12,7 +12,6 @@ import android.util.Log
 import android.webkit.MimeTypeMap
 import android.widget.Toast
 
-import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.documentfile.provider.DocumentFile
@@ -37,7 +36,6 @@ object FileUtils {
 
     private const val PROC_MOUNTS_PATH = "/proc/mounts"
     private const val INTERNAL_STORAGE_ROOT = "/storage/emulated/0"
-    private const val RECOMMENDED_FILES_APP_PACKAGE = "me.zhanghai.android.files"
 
     private const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
     private const val DOWNLOADS_VOLUME_NAME = "downloads"
@@ -1141,19 +1139,11 @@ object FileUtils {
     }
 
     private fun suggestFileManagerApp(context: Context) {
-        AlertDialog.Builder(context)
-            .setTitle(R.string.suggest_file_manager_app_dialog_title)
-            .setMessage(R.string.suggest_file_manager_app_dialog_text)
-            .setPositiveButton(R.string.yes) { _, _ ->
-                val appPackageName = RECOMMENDED_FILES_APP_PACKAGE
-                try {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$appPackageName")))
-                } catch (anfe: ActivityNotFoundException) {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$appPackageName")))
-                }
-            }
-            .setNegativeButton(R.string.no) { _, _ -> }
-            .show()
+        Toast.makeText(
+            context,
+            R.string.suggest_file_manager_app_dialog_title,
+            Toast.LENGTH_LONG
+        ).show()
     }
 
     /**

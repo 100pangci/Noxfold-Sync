@@ -7,8 +7,6 @@ import android.app.UiModeManager
 import android.os.SystemClock
 import android.util.Log
 
-import androidx.appcompat.app.AppCompatActivity
-
 import com.nutomic.syncthingandroid.R
 import com.nutomic.syncthingandroid.service.Constants
 
