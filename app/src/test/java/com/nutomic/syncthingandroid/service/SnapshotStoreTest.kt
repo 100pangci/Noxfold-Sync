@@ -1,7 +1,7 @@
 package com.nutomic.syncthingandroid.service
 
 import android.content.Context
-import androidx.preference.PreferenceManager
+import com.nutomic.syncthingandroid.util.PreferenceManager
 import androidx.test.core.app.ApplicationProvider
 
 import org.junit.Assert.assertEquals

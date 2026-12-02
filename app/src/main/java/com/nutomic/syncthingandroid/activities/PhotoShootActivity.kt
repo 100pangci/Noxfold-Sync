@@ -53,7 +53,7 @@ class PhotoShootActivity : ComponentActivity() {
 
         // Check if user granted permissions before and consented to use this feature.
         val prefEnableSyncthingCamera =
-            androidx.preference.PreferenceManager.getDefaultSharedPreferences(this)
+            com.nutomic.syncthingandroid.util.PreferenceManager.getDefaultSharedPreferences(this)
                 .getBoolean(com.nutomic.syncthingandroid.service.Constants.PREF_ENABLE_SYNCTHING_CAMERA, false)
         val haveRequiredPermissions = PermissionUtil.haveStoragePermission(this) && haveCameraPermission()
         if (prefEnableSyncthingCamera && haveRequiredPermissions) {

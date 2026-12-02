@@ -3,7 +3,7 @@ package com.nutomic.syncthingandroid.ui
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.preference.PreferenceManager
+import com.nutomic.syncthingandroid.util.PreferenceManager
 import com.nutomic.syncthingandroid.service.SyncthingService
 
 /**

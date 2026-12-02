@@ -3,7 +3,7 @@ package com.nutomic.syncthingandroid
 import android.app.Application
 import android.content.SharedPreferences
 import android.os.StrictMode
-import androidx.preference.PreferenceManager
+import com.nutomic.syncthingandroid.util.PreferenceManager
 import com.nutomic.syncthingandroid.service.NotificationHandler
 import com.nutomic.syncthingandroid.service.SafBridge
 

@@ -8,7 +8,7 @@ import android.net.NetworkCapabilities
 import android.net.NetworkInfo
 import android.os.BatteryManager
 import android.os.SystemClock
-import androidx.preference.PreferenceManager
+import com.nutomic.syncthingandroid.util.PreferenceManager
 import androidx.test.core.app.ApplicationProvider
 import com.nutomic.syncthingandroid.R
 import com.nutomic.syncthingandroid.SyncthingApp

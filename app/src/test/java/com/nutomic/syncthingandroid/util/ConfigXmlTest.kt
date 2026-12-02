@@ -1,7 +1,6 @@
 package com.nutomic.syncthingandroid.util
 
 import android.content.Context
-import androidx.preference.PreferenceManager
 import androidx.test.core.app.ApplicationProvider
 
 import com.nutomic.syncthingandroid.SyncthingApp

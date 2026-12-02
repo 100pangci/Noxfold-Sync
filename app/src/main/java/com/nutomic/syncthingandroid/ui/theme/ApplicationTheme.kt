@@ -24,7 +24,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.preference.PreferenceManager
+import com.nutomic.syncthingandroid.util.PreferenceManager
 import com.nutomic.syncthingandroid.service.Constants
 
 /** Theme preference values matching `R.array.app_theme_values`. */

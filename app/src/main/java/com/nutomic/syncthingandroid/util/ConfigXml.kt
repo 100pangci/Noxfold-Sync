@@ -2,7 +2,6 @@ package com.nutomic.syncthingandroid.util
 
 import android.content.Context
 import android.os.Build
-import androidx.preference.PreferenceManager
 import android.util.Log
 
 import com.nutomic.syncthingandroid.model.Device

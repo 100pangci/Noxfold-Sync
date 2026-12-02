@@ -3,7 +3,7 @@ package com.nutomic.syncthingandroid.service
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.preference.PreferenceManager
+import com.nutomic.syncthingandroid.util.PreferenceManager
 import androidx.test.core.app.ApplicationProvider
 
 import com.nutomic.syncthingandroid.SyncthingApp

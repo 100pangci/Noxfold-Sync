@@ -29,7 +29,6 @@ dependencies {
     implementation(libs.navigation3.ui)
     implementation(libs.libsu.core)
     implementation(libs.okhttp)
-    implementation(libs.preference.ktx)
     implementation(libs.zhanghai.compose.preference)
     implementation(libs.zxing.android.embedded) { isTransitive = false }
     implementation(libs.zxing.core)
