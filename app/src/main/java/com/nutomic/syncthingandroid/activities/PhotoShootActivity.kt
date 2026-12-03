@@ -3,9 +3,11 @@ package com.nutomic.syncthingandroid.activities
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
 import androidx.activity.ComponentActivity
@@ -14,8 +16,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
 import androidx.core.content.PermissionChecker
+import androidx.lifecycle.lifecycleScope
 import com.nutomic.syncthingandroid.R
-import android.os.Environment
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import com.nutomic.syncthingandroid.ui.theme.ApplicationTheme
@@ -28,6 +30,11 @@ import java.io.IOException
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * "Syncthing Camera" activity host, ported from the legacy PhotoShootActivity.
@@ -114,38 +121,76 @@ class PhotoShootActivity : ComponentActivity() {
     ) { result ->
         val uri = lastPhotoUri
         lastPhotoUri = null
-        if (result.resultCode == RESULT_OK && uri != null) {
-            try {
-                // Verify the camera app actually wrote a decodable image.
-                val options = android.graphics.BitmapFactory.Options().apply {
-                    inJustDecodeBounds = true
+        lifecycleScope.launch {
+            val imageIsValid = if (result.resultCode == RESULT_OK && uri != null) {
+                try {
+                    withContext(Dispatchers.IO) { isPhotoDecodable(uri) }
+                } catch (e: CancellationException) {
+                    withContext(NonCancellable + Dispatchers.IO) { deleteTemporaryPhoto(uri) }
+                    throw e
+                } catch (e: Exception) {
+                    Log.d(TAG, "Camera result is not a decodable image.", e)
+                    false
                 }
-                contentResolver.openInputStream(uri)?.use {
-                    android.graphics.BitmapFactory.decodeStream(it, null, options)
-                }
-                if (options.outWidth <= 0 || options.outHeight <= 0) {
-                    throw IOException("Camera result is not a decodable image: $uri")
-                }
+            } else {
+                false
+            }
+
+            if (imageIsValid) {
                 android.widget.Toast.makeText(
-                    this, R.string.photo_shoot_take_picture_success, android.widget.Toast.LENGTH_SHORT
+                    this@PhotoShootActivity,
+                    R.string.photo_shoot_take_picture_success,
+                    android.widget.Toast.LENGTH_SHORT,
                 ).show()
                 finish()
-                return@registerForActivityResult
-            } catch (e: Exception) {
-                Log.d(TAG, "User cancelled or failed to take a picture.")
+            } else {
+                if (uri != null) {
+                    withContext(Dispatchers.IO) { deleteTemporaryPhoto(uri) }
+                }
+                android.widget.Toast.makeText(
+                    this@PhotoShootActivity,
+                    R.string.photo_shoot_take_picture_failure,
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
             }
         }
-        // Failure: clean up the temp file.
-        if (uri != null) {
-            try {
-                contentResolver.delete(uri, null, null)
-            } catch (e: Exception) {
-                Log.e(TAG, "Delete temporary file FAILED", e)
-            }
+    }
+
+    /** Reads the image header, then decodes a small bitmap to verify its pixel data. */
+    private fun isPhotoDecodable(uri: Uri): Boolean {
+        val bounds = BitmapFactory.Options().apply {
+            inJustDecodeBounds = true
         }
-        android.widget.Toast.makeText(
-            this, R.string.photo_shoot_take_picture_failure, android.widget.Toast.LENGTH_SHORT
-        ).show()
+        val boundsInput = contentResolver.openInputStream(uri) ?: return false
+        boundsInput.use {
+            BitmapFactory.decodeStream(it, null, bounds)
+        }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            return false
+        }
+
+        var sampleSize = 1
+        while (bounds.outWidth / sampleSize > MAX_VALIDATION_DIMENSION ||
+            bounds.outHeight / sampleSize > MAX_VALIDATION_DIMENSION
+        ) {
+            sampleSize *= 2
+        }
+        val decodeOptions = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize
+        }
+        val bitmap = contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, decodeOptions)
+        } ?: return false
+        bitmap.recycle()
+        return true
+    }
+
+    private fun deleteTemporaryPhoto(uri: Uri) {
+        try {
+            contentResolver.delete(uri, null, null)
+        } catch (e: Exception) {
+            Log.e(TAG, "Delete temporary file FAILED", e)
+        }
     }
 
     private fun createImageFile(): File? {
@@ -160,5 +205,6 @@ class PhotoShootActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "PhotoShootActivity"
+        private const val MAX_VALIDATION_DIMENSION = 1024
     }
 }

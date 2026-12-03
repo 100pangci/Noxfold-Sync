@@ -318,7 +318,7 @@ P1 与 P2 已全部实施；P3 未动。
 - 构建：`nonTransitiveRClass=true`；删除根 `buildscript` 块；`monitor` 版本移入 catalog；签名配置解析去重；删除 `lint.targetSdk`。
 - 重复代码：`shellQuote` 统一到 `Util`；新增共享 `util/OnResultListener1.kt`；新增 `util/logVerbose`，8 处私有 `logV` 改为一行委托。
 - minSdk 26 遗留：`BootReceiver` 死分支、`RecentChangesActivity.keepHighest`、`RunConditionMonitor` 过时注释、WebGui 废弃重载全部清理。
-- 过时 API：`IntentCompat`（ShareActivity）、`FileObserver(File)`（SafObservers）、`NetworkCapabilities.transportInfo`（新增 `util/WifiUtils.kt`）、`BitmapFactory.inJustDecodeBounds`（PhotoShoot）、`SyncthingService.isRunning` 替代 `getRunningServices`、`RECEIVER_NOT_EXPORTED`、9 处 `startService` → `startForegroundService`。
+- 过时 API：`IntentCompat`（ShareActivity）、`FileObserver(File)`（SafObservers）、新增 `util/WifiUtils.kt` 封装 Wi-Fi 信息读取（Android 12+ 为确保 SSID 可见保留 `WifiManager.connectionInfo`）、`BitmapFactory.inJustDecodeBounds` 加低采样解码（PhotoShoot）、`SyncthingService.isRunning` 替代 `getRunningServices`、`RECEIVER_NOT_EXPORTED`、9 处 `startService` → `startForegroundService`。
 - 依赖：新增 `androidx.webkit:webkit:1.18.0`；移除 Accompanist Permissions；`zxing-core` 3.3.0 → 3.5.4 并删除过时注释/Dependabot pin；aboutLibraries 14.0.0-a01 → 15.3.0；OkHttp 4.12.0 → 5.5.1。
 - 主题：`values/colors.xml` 与 `values-night/colors.xml` 增加 `window_background`（取 Material 3 默认配色的背景色），两个 `Theme.Syncthing` 显式引用；`ApplicationTheme` 在组合时按实际 App 主题重设窗口背景，避免强制 Light/Dark/AMOLED 时闪错色。
 
@@ -328,8 +328,8 @@ P1 与 P2 已全部实施；P3 未动。
 
 - **前台服务崩溃（回归修复）**：`SyncthingService.onStartCommand` 在“存储权限被撤销”分支里直接 `stopSelf()`，而该服务可能由 `startForegroundService()` 启动；此时系统按 `fgRequired` 未满足处理，投递 `SERVICE_FOREGROUND_CRASH_MSG` 导致进程被杀。修复：先由 `NotificationHandler.showStoragePermissionRevokedNotification(service)` 调用 `startForeground()`（随后 `stopForeground(STOP_FOREGROUND_DETACH)` 让通知保留），再 `stopSelf()`。
 - **媒体库删除分版本**：`/code-review` 指出 Android 10 的现代扫描器对账语句为 `FORMAT != ?`，`FORMAT` 为 NULL 的行不会被选中；因此 API 26–29 保留按 `DATA` 列的直删（Android 10 上 legacy storage 仍生效），Android 11+ 才使用 `scanFile`。
-- **Wi-Fi 选取规则**：`util/WifiUtils.getCurrentWifiInfo` 先取活动网络；活动网络是 VPN/蜂窝时再从 `allNetworks` 中挑 Wi-Fi 网络，优先选已 `NET_CAPABILITY_VALIDATED`（真正承载流量）的那一个；若存在多个未验证的 Wi-Fi 网络则返回 null（无法同步确定当前网络时不猜测）。
-- **拍照结果校验**：`PhotoShootActivity` 的 `inJustDecodeBounds` 校验同时检查 `outWidth` 与 `outHeight`，避免把只有头部的截断图片判为成功。
+- **Wi-Fi SSID 可见性**：PR 复核发现 Android 12+ 的同步 `getNetworkCapabilities()` 返回可能隐藏 `WifiInfo` 中的 SSID，授予定位权限也不能保证白名单读取正确；`util/WifiUtils.getCurrentWifiInfo` 改回 `WifiManager.connectionInfo` 一次性读取。若将来改用现代接口，应通过带 `FLAG_INCLUDE_LOCATION_INFO` 的 `NetworkCallback` 缓存 SSID。
+- **拍照结果校验**：`PhotoShootActivity` 先检查 `inJustDecodeBounds` 的宽高，再在 `Dispatchers.IO` 以最大边 1024 像素做低采样完整解码；解码失败删除临时 Uri 并走失败提示。Activity 生命周期取消时也清理临时文件。
 - **广播启动前台服务**：`AppConfigReceiver` 的自定义广播（Tasker 等）不在 Android 12+ 的 FGS 后台启动豁免列表内；现在捕获 `IllegalStateException` 并记录日志，强制状态已持久化，服务下次启动时生效，不再崩溃接收器进程（这是既有行为，仅加保护）。
 - **WebView 代理回退**：`WebViewFeature.PROXY_OVERRIDE` 不可用时（Android 8/9 上的旧 WebView）不再强改私有 API，改为直接加载并在代码注释中写明与旧实现的差异。
 - **窗口背景基色**：`window_background` 与 `ApplicationTheme` 的常量改为 Material 3 默认配色的背景色（`#FFFFFBFE` / `#FF1C1B1F`），消除首帧与 Compose 背景的一帧色差。
