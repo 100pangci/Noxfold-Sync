@@ -66,10 +66,6 @@ class ConfigXml(private val context: Context) {
         lhsName.compareTo(rhsName)
     }
 
-    fun interface OnResultListener1<T> {
-        fun onResult(t: T)
-    }
-
     private val enableVerboseLog: Boolean = AppPrefs.getPrefVerboseLog(context)
 
     private val configFile: File = Constants.getConfigFile(context)

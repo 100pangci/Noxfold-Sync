@@ -81,6 +81,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.nutomic.syncthingandroid.R
 import com.nutomic.syncthingandroid.SyncthingApp
 import com.nutomic.syncthingandroid.model.Device
@@ -604,7 +605,7 @@ internal fun FolderListPage(
     }
     val onOverride: (FolderUiModel) -> Unit = remember(context) {
         { model ->
-            context.startService(
+            ContextCompat.startForegroundService(context,
                 Intent(context, SyncthingService::class.java).apply {
                     putExtra(SyncthingService.EXTRA_FOLDER_ID, model.id)
                     action = SyncthingService.ACTION_OVERRIDE_CHANGES
@@ -614,7 +615,7 @@ internal fun FolderListPage(
     }
     val onRevert: (FolderUiModel) -> Unit = remember(context) {
         { model ->
-            context.startService(
+            ContextCompat.startForegroundService(context,
                 Intent(context, SyncthingService::class.java).apply {
                     putExtra(SyncthingService.EXTRA_FOLDER_ID, model.id)
                     action = SyncthingService.ACTION_REVERT_LOCAL_CHANGES

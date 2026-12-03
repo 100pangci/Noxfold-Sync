@@ -55,7 +55,11 @@ class PhotoShootActivity : ComponentActivity() {
         val prefEnableSyncthingCamera =
             com.nutomic.syncthingandroid.util.PreferenceManager.getDefaultSharedPreferences(this)
                 .getBoolean(com.nutomic.syncthingandroid.service.Constants.PREF_ENABLE_SYNCTHING_CAMERA, false)
-        val haveRequiredPermissions = PermissionUtil.haveStoragePermission(this) && haveCameraPermission()
+        // Pictures go to the app-specific Android/media directory, which needs no storage
+        // permission since Android 10; only the legacy path on older releases does.
+        val needsStoragePermission =
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.Q && !PermissionUtil.haveStoragePermission(this)
+        val haveRequiredPermissions = !needsStoragePermission && haveCameraPermission()
         if (prefEnableSyncthingCamera && haveRequiredPermissions) {
             // Take a shortcut and offer to take a picture instantly.
             openCameraIntent()
@@ -112,7 +116,16 @@ class PhotoShootActivity : ComponentActivity() {
         lastPhotoUri = null
         if (result.resultCode == RESULT_OK && uri != null) {
             try {
-                MediaStore.Images.Media.getBitmap(contentResolver, uri).width
+                // Verify the camera app actually wrote a decodable image.
+                val options = android.graphics.BitmapFactory.Options().apply {
+                    inJustDecodeBounds = true
+                }
+                contentResolver.openInputStream(uri)?.use {
+                    android.graphics.BitmapFactory.decodeStream(it, null, options)
+                }
+                if (options.outWidth <= 0 || options.outHeight <= 0) {
+                    throw IOException("Camera result is not a decodable image: $uri")
+                }
                 android.widget.Toast.makeText(
                     this, R.string.photo_shoot_take_picture_success, android.widget.Toast.LENGTH_SHORT
                 ).show()

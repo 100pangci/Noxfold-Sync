@@ -26,13 +26,11 @@
         <ignore path="src/main/res/values-ar" />
         <ignore path="src/main/res/values-cs" />
         <ignore path="src/main/res/values-da" />
-        <ignore path="src/main/res/values-da-rDK" />
         <ignore path="src/main/res/values-de" />
         <ignore path="src/main/res/values-el" />
         <ignore path="src/main/res/values-es" />
         <ignore path="src/main/res/values-fi" />
         <ignore path="src/main/res/values-fr" />
-        <ignore path="src/main/res/values-fr-rFR" />
         <ignore path="src/main/res/values-hu" />
         <ignore path="src/main/res/values-in" />
         <ignore path="src/main/res/values-it" />
@@ -41,12 +39,10 @@
         <ignore path="src/main/res/values-nb" />
         <ignore path="src/main/res/values-nl" />
         <ignore path="src/main/res/values-pl" />
-        <ignore path="src/main/res/values-pl-rPL" />
         <ignore path="src/main/res/values-pt" />
         <ignore path="src/main/res/values-pt-rBR" />
         <ignore path="src/main/res/values-ru" />
         <ignore path="src/main/res/values-sk" />
-        <ignore path="src/main/res/values-sl" />
         <ignore path="src/main/res/values-sr" />
         <ignore path="src/main/res/values-sv" />
         <ignore path="src/main/res/values-tr" />
@@ -66,41 +62,29 @@
         <ignore path="src/main/res/values-pt-rBR" />
         <ignore path="src/main/res/values-ru" />
         <ignore path="src/main/res/values-uk" />
+        <!-- file_name_title is a label chosen for 1 or >1 files, not a counted string. -->
+        <ignore path="src/main/res/values-sr" />
+        <ignore path="src/main/res/values-be" />
     </issue>
     <!-- Don't fail lint on unused translations because they don't hurt -->
     <issue id="UnusedQuantity" severity="ignore">
         <ignore path="src/main/res/values-cs" />
     </issue>
-    <!-- Having an expandable drawer for the menu will always cause overdrawing regions -->
-    <issue id="Overdraw">
-        <ignore path="src/main/res/layout/widget_toolbar.xml" />
-    </issue>
     <issue id="OldTargetApi" severity="ignore" />
     <!-- Temporary ignored until it's time to fix them -->
     <issue id="Overdraw" severity="ignore" />
     <issue id="PrivateResource" severity="ignore" />
-    <issue id="RelativeOverlap">
-        <ignore path="src/main/res/layout/activity_first_start.xml" />
-        <ignore path="src/main/res/layout/activity_photo_shoot_intro.xml" />
-    </issue>
-    <!-- Ignore unused drawables -->
-    <issue id="UnusedResources" severity="ignore">
-        <ignore path="src/main/res/drawable-ldpi" />
-        <ignore path="src/main/res/drawable-hdpi" />
-        <ignore path="src/main/res/drawable-xhdpi" />
-        <ignore path="src/main/res/drawable-xxhdpi" />
-        <ignore path="src/main/res/drawable-xxxhdpi" />
-    </issue>
-    <!-- Ignore FragmentTag deprecation warning -->
-    <issue id="FragmentTagUsage" severity="ignore">
-        <ignore path="src/main/res/layout/fragment_simple_versioning.xml" />
-        <ignore path="src/main/res/layout/fragment_staggered_versioning.xml" />
-        <ignore path="src/main/res/layout/fragment_trashcan_versioning.xml" />
-    </issue>
+    <issue id="UnusedResources" severity="warning" />
     <!-- Ignore long vector paths -->
     <issue id="VectorPath" severity="ignore" />
-    <!-- Skip proceed onReceivedSslError -->
-    <issue id="WebViewClientOnReceivedSslError" severity="ignore">
-        <ignore path="src/main/java/com/nutomic/syncthingandroid/activities/WebViewActivity.java" />
+    <!--
+        Android resource qualifiers use the legacy Java codes (values-in, values-iw) while
+        localeConfig must use BCP-47 (id, he). Lint cannot map one to the other and would
+        report those two languages as undeclared.
+    -->
+    <issue id="UnusedTranslation">
+        <ignore path="src/main/AndroidManifest.xml" />
     </issue>
+    <!-- WebGuiActivity verifies the local Syncthing certificate before proceeding. -->
+    <issue id="WebViewClientOnReceivedSslError" severity="ignore" />
 </lint>

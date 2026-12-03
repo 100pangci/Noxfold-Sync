@@ -2,6 +2,7 @@ package com.nutomic.syncthingandroid.ui.screens.folderpicker
 
 import java.io.File
 import androidx.compose.ui.unit.dp
+import com.nutomic.syncthingandroid.util.Util
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -32,8 +33,8 @@ class FolderPickerRootListingTest {
 
     @Test
     fun shellQuote_escapesSingleQuotes() {
-        assertEquals("'/sdcard/DCIM'", shellQuote("/sdcard/DCIM"))
-        assertEquals("'it'\\''s'", shellQuote("it's"))
+        assertEquals("'/sdcard/DCIM'", Util.shellQuote("/sdcard/DCIM"))
+        assertEquals("'it'\\''s'", Util.shellQuote("it's"))
     }
 
     @Test

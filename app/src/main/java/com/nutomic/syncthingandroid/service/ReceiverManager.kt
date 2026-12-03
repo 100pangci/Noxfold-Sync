@@ -3,8 +3,9 @@ package com.nutomic.syncthingandroid.service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.IntentFilter
-import android.os.Build
 import android.util.Log
+import androidx.core.content.ContextCompat
+import com.nutomic.syncthingandroid.util.logVerbose
 
 object ReceiverManager {
 
@@ -17,11 +18,14 @@ object ReceiverManager {
     @Synchronized
     fun registerReceiver(context: Context, receiver: BroadcastReceiver, intentFilter: IntentFilter) {
         receivers.add(receiver)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            context.registerReceiver(receiver, intentFilter, Context.RECEIVER_EXPORTED)
-        } else {
-            context.registerReceiver(receiver, intentFilter)
-        }
+        // Only system broadcasts are consumed here, so receivers must not be reachable
+        // by other apps.
+        ContextCompat.registerReceiver(
+            context,
+            receiver,
+            intentFilter,
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
         logV("Registered receiver: $receiver with filter: $intentFilter")
     }
 
@@ -53,9 +57,5 @@ object ReceiverManager {
         }
     }
 
-    private fun logV(logMessage: String) {
-        if (ENABLE_VERBOSE_LOG) {
-            Log.v(TAG, logMessage)
-        }
-    }
+    private fun logV(logMessage: String) = logVerbose(TAG, ENABLE_VERBOSE_LOG, logMessage)
 }

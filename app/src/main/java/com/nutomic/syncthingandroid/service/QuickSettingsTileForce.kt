@@ -7,15 +7,13 @@ import android.service.quicksettings.TileService
 import com.nutomic.syncthingandroid.util.PreferenceManager
 
 import com.nutomic.syncthingandroid.R
-import com.nutomic.syncthingandroid.util.Util
 
 class QuickSettingsTileForce : TileService() {
 
     override fun onStartListening() {
         val tile = qsTile
         if (tile != null) {
-            // Search through running services to see whether the app is currently running.
-            val syncthingRunning = Util.isServiceRunning(application, SyncthingService::class.java)
+            val syncthingRunning = SyncthingService.isRunning
             // Disable tile if app is not running.
             if (!syncthingRunning) {
                 tile.state = Tile.STATE_UNAVAILABLE

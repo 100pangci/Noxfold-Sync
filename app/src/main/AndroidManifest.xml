@@ -8,9 +8,10 @@
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <uses-feature android:name="android.hardware.wifi" android:required="false" />
 
-    <uses-sdk tools:overrideLibrary="com.google.zxing.client.android" />
-
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+    <!-- Direct file access to shared storage is only available with legacy storage. -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
@@ -50,11 +51,24 @@
             android:protectionLevel="normal">
     </permission>
 
+    <!--
+        installLocation="internalOnly" is a product decision: the app must not be movable to
+        SD cards.
+
+        requestLegacyExternalStorage is still honored by Android 10 devices (the platform
+        ignores it only on Android 11+), where Syncthing's direct file access needs legacy
+        storage. preserveLegacyExternalStorage keeps that access across upgrades on newer
+        versions.
+    -->
+    <!--
+        allowBackup is false, so no pre-Android-12 backup rules are needed; dataExtractionRules
+        additionally disables device-to-device transfer on Android 12+.
+    -->
     <application
         android:allowBackup="false"
-        android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:enableOnBackInvokedCallback="true"
+        tools:ignore="DataExtractionRules"
         android:icon="@mipmap/ic_launcher"
         android:banner="@drawable/banner"
         android:label="@string/app_name"
@@ -63,7 +77,6 @@
         android:supportsRtl="true"
         android:installLocation="internalOnly"
         android:name=".SyncthingApp"
-        android:hardwareAccelerated="true"
         android:requestLegacyExternalStorage="true"
         android:preserveLegacyExternalStorage="true"
         android:hasFragileUserData="true"
@@ -87,7 +100,7 @@
                 android:name=".activities.PhotoShootActivity"
                 android:icon="@mipmap/ic_launcher_photoshoot"
                 android:label="@string/photo_shoot_launcher_title"
-                android:exported="true"
+                android:exported="false"
                 android:launchMode="singleInstance">
         </activity>
         <!--
@@ -112,26 +125,13 @@
             android:label="@string/recent_changes_title"
             android:launchMode="singleTop"
             android:parentActivityName=".activities.MainActivity"
-            android:configChanges="keyboardHidden|orientation|screenSize">
-            <meta-data
-                android:name="android.support.PARENT_ACTIVITY"
-                android:value=".activities.MainActivity" />
-        </activity>
+            android:configChanges="keyboardHidden|orientation|screenSize" />
         <activity
             android:name=".activities.WebGuiActivity"
             android:label="@string/web_gui_title"
             android:launchMode="singleTop"
             android:parentActivityName=".activities.MainActivity"
-            android:configChanges="keyboardHidden|orientation|screenSize">
-            <meta-data
-                android:name="android.support.PARENT_ACTIVITY"
-                android:value=".activities.MainActivity" />
-        </activity>
-        <activity
-            android:name=".activities.WebViewActivity"
-            android:label="@string/report_issue_title"
-            android:configChanges="keyboardHidden|orientation|screenSize">
-        </activity>
+            android:configChanges="keyboardHidden|orientation|screenSize" />
         <activity
             android:name=".activities.ShareActivity"
             android:label="@string/share_activity_title"
@@ -152,52 +152,24 @@
         </activity>
         <activity
             android:name=".activities.LogActivity"
-            android:exported="true"
-            android:parentActivityName=".activities.SettingsActivity">
-            <intent-filter>
-                <action android:name=".activities.LogActivity" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-            <meta-data
-                android:name="android.support.PARENT_ACTIVITY"
-                android:value=".activities.SettingsActivity" />
-        </activity>
+            android:exported="false"
+            android:parentActivityName=".activities.SettingsActivity" />
         <activity
             android:name=".activities.FolderPickerActivity"
-            android:label="@string/folder_picker_title">
-            <meta-data
-                android:name="android.support.UI_OPTIONS"
-                android:value="splitActionBarWhenNarrow" />
-        </activity>
+            android:label="@string/folder_picker_title" />
         <activity
             android:name=".activities.SyncConditionsActivity"
-            android:label="@string/custom_sync_conditions_dialog">
-            <meta-data
-                android:name="android.support.UI_OPTIONS"
-                android:value="splitActionBarWhenNarrow" />
-        </activity>
+            android:label="@string/custom_sync_conditions_dialog" />
         <activity android:name=".activities.DeviceActivity"
-            android:parentActivityName=".activities.MainActivity">
-            <meta-data
-                android:name="android.support.PARENT_ACTIVITY"
-                android:value=".activities.MainActivity" />
-        </activity>
+            android:parentActivityName=".activities.MainActivity" />
         <activity android:name=".activities.FolderActivity"
             android:parentActivityName=".activities.MainActivity"
-            android:windowSoftInputMode="stateHidden">
-            <meta-data
-                android:name="android.support.PARENT_ACTIVITY"
-                android:value=".activities.MainActivity" />
-        </activity>
+            android:windowSoftInputMode="stateHidden" />
         <activity android:name=".activities.SettingsActivity"
             android:label="@string/settings_title"
             android:launchMode="singleTop"
             android:configChanges="keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize"
-            android:parentActivityName=".activities.MainActivity">
-            <meta-data
-                android:name="android.support.PARENT_ACTIVITY"
-                android:value=".activities.MainActivity" />
-        </activity>
+            android:parentActivityName=".activities.MainActivity" />
         <service
             android:name=".service.SyncthingService"
             android:foregroundServiceType="specialUse">
@@ -216,6 +188,11 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+        <!--
+            Broadcast service control is an opt-in feature (Settings > Experimental). It must be
+            exported so automation apps such as Tasker can send the actions below; the receiver
+            ignores them until the user enables the feature.
+        -->
         <receiver
             android:name=".receiver.AppConfigReceiver"
             android:exported="true"
@@ -254,8 +231,7 @@
             android:label="@string/qs_force_label"
             android:icon="@drawable/ic_qs_force"
             android:exported="true"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
-            tools:targetApi="24">
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
@@ -265,8 +241,7 @@
             android:label="@string/qs_schedule_label"
             android:icon="@drawable/ic_qs_schedule"
             android:exported="true"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
-            tools:targetApi="24">
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
@@ -276,8 +251,7 @@
             android:label="@string/photo_shoot_activity_title"
             android:icon="@drawable/ic_qs_camera"
             android:exported="true"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
-            tools:targetApi="24">
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>

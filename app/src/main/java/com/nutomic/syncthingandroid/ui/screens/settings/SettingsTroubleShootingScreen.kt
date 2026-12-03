@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.navigation3.runtime.EntryProviderScope
+import androidx.core.content.ContextCompat
 import com.nutomic.syncthingandroid.R
 import com.nutomic.syncthingandroid.activities.LogActivity
 import com.nutomic.syncthingandroid.service.Constants
@@ -165,7 +166,7 @@ private fun ResetDatabasePreference() {
                 val intent = Intent(context, SyncthingService::class.java).apply {
                     action = SyncthingService.ACTION_RESET_DATABASE
                 }
-                context.startService(intent)
+                ContextCompat.startForegroundService(context, intent)
                 Toast.makeText(context, R.string.st_reset_database_done, Toast.LENGTH_LONG).show()
             },
             onDismiss = { showAlert = false },
@@ -192,7 +193,7 @@ private fun ResetDeltasPreference() {
                 val intent = Intent(context, SyncthingService::class.java).apply {
                     action = SyncthingService.ACTION_RESET_DELTAS
                 }
-                context.startService(intent)
+                ContextCompat.startForegroundService(context, intent)
                 Toast.makeText(context, R.string.st_reset_deltas_done, Toast.LENGTH_LONG).show()
             },
             onDismiss = { showAlert = false },

@@ -26,10 +26,7 @@ interface AppNavigator {
 
     fun openDeviceEdit(deviceId: String?, isCreate: Boolean)
     fun openFolderEdit(folderId: String?, isCreate: Boolean)
-    fun openSyncConditions(objectPrefixAndId: String, objectReadableName: String)
     fun openFolderPicker(initialDirectory: String?, rootDirectory: String?)
-    fun openLog()
-    fun openWebView(url: String)
     fun openSettings(startDestination: String? = null)
     fun openRecentChanges()
     fun openWebGui()

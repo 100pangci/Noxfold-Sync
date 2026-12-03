@@ -56,11 +56,9 @@ import com.nutomic.syncthingandroid.ui.screens.home.HomeScreen
 import com.nutomic.syncthingandroid.ui.screens.folder.FolderEditStateHolder
 import com.nutomic.syncthingandroid.ui.screens.folder.LocalFolderEditStateStore
 import com.nutomic.syncthingandroid.ui.screens.folder.folderEditStateKey
-import com.nutomic.syncthingandroid.ui.screens.log.LogScreen
 import com.nutomic.syncthingandroid.ui.screens.syncconditions.SyncConditionsScreen
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import com.nutomic.syncthingandroid.ui.screens.webview.WebViewScreen
 import com.nutomic.syncthingandroid.util.PermissionUtil
 
 /**
@@ -235,12 +233,6 @@ class MainActivity : SyncthingActivity(), OnServiceStateChangeListener {
                                         )
                                     }
                                 }
-                            entry<AppRoute.Log> {
-                                LogScreen(onBack = { navigator.navigateBack() })
-                            }
-                            entry<AppRoute.WebView> { route ->
-                                WebViewScreen(webPageUrl = route.url, onBack = { navigator.navigateBack() })
-                            }
                             entry<AppRoute.SyncConditions>(
                                 metadata = listDetailDetailPaneMetadata(),
                             ) { route ->

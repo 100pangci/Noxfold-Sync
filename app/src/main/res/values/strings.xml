@@ -65,7 +65,7 @@
     <string name="photo_shoot_activity_title">Noxfold-Sync Camera</string>
     <string name="photo_shoot_intro_welcome_title">Welcome to Syncthing Camera</string>
     <string name="photo_shoot_intro_no_camera">Sorry, this device doesn\'t have a camera.</string>
-    <string name="photo_shoot_intro_missing_permissions">We require storage and camera permission to continue.</string>
+    <string name="photo_shoot_intro_missing_permissions">We require the missing permissions to continue.</string>
     <string name="grant_storage_permission">Grant storage permission</string>
     <string name="grant_camera_permission">Grant camera permission</string>
     <string name="photo_shoot_intro_permission_desc">Syncthing Camera requires your consent to shoot pictures and store them on your device. This feature is optional. To use it, grant permissions and tap \"Continue\". We will setup a Syncthing Camera folder for you which you can share with other Syncthing devices later.</string>
@@ -153,7 +153,6 @@
 
     <!-- Suggest File Manager App Dialog -->
     <string name="suggest_file_manager_app_dialog_title">No compatible file manager app found</string>
-    <string name="suggest_file_manager_app_dialog_text">We recommend you to install the open-source file manager app \'Material Files\'. Would you like to open its app store page\?</string>
 
     <!-- DeviceListFragment -->
 
@@ -431,17 +430,12 @@
     <!-- WebViewActivity -->
 
     <!-- Dialog title displayed when an invalid ssl certificate was found -->
-    <string name="security_notice">Security Notice</string>
 
     <!-- Dialog message if an invalid ssl certificate was detected -->
-    <string name="ssl_cert_invalid_text">Website at %1$s appears to have an invalid certificate for SSL encryption. Proceed\?</string>
 
     <!-- Text for WebViewActivity loading page -->
-    <string name="web_page_loading">Loading webpage:
-\n%1$s …</string>
 
     <!-- Text for WebViewActivity openBrowser action button -->
-    <string name="open_in_browser">Open in browser</string>
 
     <!-- SettingsFragment -->
 
@@ -816,7 +810,6 @@
     <string name="save_title">Save</string>
 
     <!-- Title of the "cancel" button -->
-    <string name="cancel_title">Cancel</string>
 
     <!-- Title of the "save" button -->
 

@@ -5,16 +5,16 @@ import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.net.Proxy
 import android.net.Uri
 import android.net.http.SslCertificate
 import android.net.http.SslError
+import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
-import android.os.Parcelable
-import android.util.ArrayMap
 import android.util.Base64
 import android.util.Log
+import android.view.ViewGroup
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -27,6 +27,10 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import androidx.webkit.ProxyConfig
+import androidx.webkit.ProxyController
+import androidx.webkit.WebViewFeature
 import com.nutomic.syncthingandroid.R
 import com.nutomic.syncthingandroid.activities.SyncthingActivity
 import com.nutomic.syncthingandroid.service.Constants
@@ -39,15 +43,11 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileNotFoundException
 import java.io.InputStream
-import java.lang.reflect.Constructor
-import java.lang.reflect.Field
-import java.lang.reflect.Method
 import java.net.URL
 import java.security.GeneralSecurityException
 import java.security.cert.CertificateException
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
-import androidx.core.net.toUri
 import com.nutomic.syncthingandroid.ui.screens.webgui.WebGuiScreen
 
 /**
@@ -86,12 +86,6 @@ class WebGuiActivity : SyncthingActivity(), SyncthingService.OnServiceStateChang
             request: WebResourceRequest,
         ): Boolean = shouldOpenOutsideWebView(request.url)
 
-        // The WebResourceRequest overload above is only dispatched on API >= 24; minSdk is 23,
-        // so the deprecated String overload is required to intercept links on API 23 devices.
-        @Deprecated("Deprecated in Java")
-        override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean =
-            shouldOpenOutsideWebView(url.toUri())
-
         override fun onReceivedError(
             view: WebView,
             request: WebResourceRequest,
@@ -106,6 +100,18 @@ class WebGuiActivity : SyncthingActivity(), SyncthingService.OnServiceStateChang
 
         override fun onPageFinished(view: WebView, url: String) {
             webGuiLoading = false
+        }
+
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            // Returning false would make the system kill the whole app. The crashed renderer
+            // cannot be reused, so detach and destroy the WebView and show the error overlay.
+            Log.e(TAG, "WebView render process gone, crashed=${detail.didCrash()}")
+            webGuiLoading = false
+            webGuiLoadError = getString(R.string.web_gui_load_failed)
+            webView = null
+            (view.parent as? ViewGroup)?.removeView(view)
+            view.destroy()
+            return true
         }
     }
 
@@ -272,13 +278,28 @@ class WebGuiActivity : SyncthingActivity(), SyncthingService.OnServiceStateChang
 
         webGuiLoadStarted = true
         currentWebView.stopLoading()
-        setWebViewProxy(
-            currentWebView.context.applicationContext,
-            "",
-            0,
-            WEB_VIEW_PROXY_EXCLUSIONS,
-        )
-        currentWebView.loadUrl(webGuiUrl.toString(), createAuthHeaders())
+
+        val loadUrl = { currentWebView.loadUrl(webGuiUrl.toString(), createAuthHeaders()) }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+            // Bypass any system proxy for the local Web GUI. The callback runs on the main
+            // thread once the override is active; loading before that could still use the
+            // system proxy.
+            ProxyController.getInstance().setProxyOverride(
+                ProxyConfig.Builder().addDirect().build(),
+                ContextCompat.getMainExecutor(this),
+            ) {
+                if (!isFinishing && !isDestroyed) {
+                    loadUrl()
+                }
+            }
+        } else {
+            // The WebView does not support proxy overrides (old WebView on Android 8/9).
+            // The request then goes through the system proxy, which is a behaviour
+            // difference to the previous implementation: that one bypassed the proxy by
+            // poking private WebView internals, which is not allowed on current Android
+            // versions. Most proxies bypass the loopback interface anyway.
+            loadUrl()
+        }
     }
 
     private fun createAuthHeaders(): Map<String, String> {
@@ -351,8 +372,19 @@ class WebGuiActivity : SyncthingActivity(), SyncthingService.OnServiceStateChang
         }
     }
 
+    private fun extractCertificate(sslCertificate: SslCertificate): X509Certificate? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            sslCertificate.x509Certificate
+        } else {
+            extractCertificateViaReflection(sslCertificate)
+        }
+
+    /**
+     * [SslCertificate.getX509Certificate] is only public since API 29. The reflective
+     * fallback covers API 26-28 devices, where the private field is still present.
+     */
     @SuppressLint("PrivateApi")
-    private fun extractCertificate(sslCertificate: SslCertificate): X509Certificate? {
+    private fun extractCertificateViaReflection(sslCertificate: SslCertificate): X509Certificate? {
         val certificateField = sslCertificate.javaClass.getDeclaredField("mX509Certificate")
         certificateField.isAccessible = true
         return certificateField.get(sslCertificate) as X509Certificate?
@@ -360,72 +392,5 @@ class WebGuiActivity : SyncthingActivity(), SyncthingService.OnServiceStateChang
 
     companion object {
         private const val TAG = "WebGuiActivity"
-        private const val WEB_VIEW_PROXY_EXCLUSIONS = "localhost|0.0.0.0|127.*|[::1]"
-
-        /**
-         * Set WebView proxy and sites that are not retrieved using proxy.
-         * Compatible with KitKat or higher android version.
-         * Returns boolean if successful.
-         * Source: https://stackoverflow.com/a/26781539
-         */
-        @SuppressLint("PrivateApi")
-        private fun setWebViewProxy(
-            appContext: Context,
-            host: String,
-            port: Int,
-            exclusionList: String,
-        ): Boolean {
-            val properties = System.getProperties()
-            properties.setProperty("http.proxyHost", host)
-            properties.setProperty("http.proxyPort", port.toString())
-            properties.setProperty("https.proxyHost", host)
-            properties.setProperty("https.proxyPort", port.toString())
-            properties.setProperty("http.nonProxyHosts", exclusionList)
-            properties.setProperty("https.nonProxyHosts", exclusionList)
-
-            try {
-                val applicationClass = Class.forName("android.app.Application")
-                val loadedApkField: Field = applicationClass.getDeclaredField("mLoadedApk")
-                loadedApkField.isAccessible = true
-                val loadedApk = loadedApkField.get(appContext)
-                val loadedApkClass = Class.forName("android.app.LoadedApk")
-                val receiversField = loadedApkClass.getDeclaredField("mReceivers")
-                receiversField.isAccessible = true
-                val receivers = receiversField.get(loadedApk) as ArrayMap<*, *>
-                for (receiverMap in receivers.values) {
-                    for (receiver in (receiverMap as ArrayMap<*, *>).keys) {
-                        val clazz = receiver?.javaClass ?: continue
-                        if (clazz.name.contains("ProxyChangeListener")) {
-                            val onReceiveMethod: Method = clazz.getDeclaredMethod(
-                                "onReceive",
-                                Context::class.java,
-                                Intent::class.java,
-                            )
-                            val intent = Intent(Proxy.PROXY_CHANGE_ACTION)
-
-                            val proxyInfoClass = Class.forName("android.net.ProxyInfo")
-                            val constructor: Constructor<*> = proxyInfoClass.getConstructor(
-                                String::class.java,
-                                Integer.TYPE,
-                                String::class.java,
-                            )
-                            constructor.isAccessible = true
-                            val proxyProperties = constructor.newInstance(
-                                host,
-                                port,
-                                exclusionList,
-                            )
-                            intent.putExtra("proxy", proxyProperties as Parcelable)
-
-                            onReceiveMethod.invoke(receiver, appContext, intent)
-                        }
-                    }
-                }
-                return true
-            } catch (e: Exception) {
-                Log.w(TAG, "setWebViewProxy exception", e)
-            }
-            return false
-        }
     }
 }

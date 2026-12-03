@@ -7,14 +7,6 @@ plugins {
     alias(libs.plugins.jetbrains.kotlin.serialization) apply false
 }
 
-buildscript {
-    repositories {
-        gradlePluginPortal()
-        google()
-        mavenCentral()
-    }
-}
-
 tasks.register<Delete>("clean") {
     delete(
         layout.buildDirectory,

@@ -43,10 +43,4 @@ sealed interface AppRoute : NavKey {
         val objectPrefixAndId: String,
         val objectReadableName: String,
     ) : AppRoute
-
-    @Serializable
-    data object Log : AppRoute
-
-    @Serializable
-    data class WebView(val url: String) : AppRoute
 }

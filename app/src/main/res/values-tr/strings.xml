@@ -145,7 +145,6 @@
 
     <!-- Suggest File Manager App Dialog -->
     <string name="suggest_file_manager_app_dialog_title">Bulunan uyumlu dosya yöneticisi uygulaması yok</string>
-    <string name="suggest_file_manager_app_dialog_text">Açık kaynaklı dosya yöneticisi uygulaması \'Material Files\'ı yüklemenizi öneririz. Uygulama mağazası sayfasını açmak ister misiniz?</string>
 
     <!-- DeviceListFragment -->
 
@@ -411,16 +410,12 @@
     <!-- WebViewActivity -->
 
     <!-- Dialog title displayed when an invalid ssl certificate was found -->
-    <string name="security_notice">Güvenlik Bildirimi</string>
 
     <!-- Dialog message if an invalid ssl certificate was detected -->
-    <string name="ssl_cert_invalid_text">%1$s adresindeki web sitesinin SSL şifrelemesi için geçersiz bir sertifikası var gibi görünüyor. İlerlensin mi?</string>
 
     <!-- Text for WebViewActivity loading page -->
-    <string name="web_page_loading">Web sayfası yükleniyor: \n%1$s …</string>
 
     <!-- Text for WebViewActivity openBrowser action button -->
-    <string name="open_in_browser">Tarayıcıda aç</string>
 
     <!-- SettingsFragment -->
 
@@ -440,7 +435,6 @@
     <string name="preference_app_theme_follow_system">Sistemi takip et</string>
     <string name="preference_app_theme_follow_light">Açık</string>
     <string name="preference_app_theme_follow_dark">Koyu</string>
-    <string name="preference_app_theme_amoled" translatable="false">AMOLED</string>
 
     <string name="category_behaviour">Davranış</string>
     <string name="category_syncthing_options">Syncthing Seçenekleri</string>
@@ -613,13 +607,11 @@
     <string name="folder_picker_root_browse">Root ile göz at</string>
 
     <string name="socks_proxy_address_title">SOCKS5 proksi</string>
-    <string name="socks_proxy_address_example" translatable="false">socks5://192.168.0.1:1080</string>
 
     <!-- Toast after entering invalid socks proxy address -->
     <string name="toast_invalid_socks_proxy_address">Girdi, \'socks5://[IP/ANAMAKİNEADI]:[B.NOKTASI]\' proksi sözdizimini ihlal ediyor</string>
 
     <string name="http_proxy_address_title">HTTP(S) proksi</string>
-    <string name="http_proxy_address_example" translatable="false">http://192.168.0.1:8080</string>
 
     <!-- Toast after entering invalid http proxy address -->
     <string name="toast_invalid_http_proxy_address">Girdi, \'http://[IP/ANAMAKİNEADI]:[B.NOKTASI]\' proksi sözdizimini ihlal ediyor</string>
@@ -691,14 +683,12 @@
     <!-- Menu item linking support forum -->
     <string name="syncthing_forum_title">Syncthing Forumu</string>
     <string name="syncthing_forum_summary">Syncthing Forumu\'na gidin ve destek alın</string>
-    <string name="syncthing_forum_url" translatable="false">https://forum.syncthing.net/</string>
 
     <!-- Menu item for pizza -->
 
     <!-- Menu item linking privacy policy -->
     <string name="privacy_title">Gizlilik İlkesi</string>
     <string name="privacy_summary">Kişisel verilerin kullanımını (varsa) kapsayan Noxfold-Sync\'in gizlilik ilkesini açın, örn. konum.</string>
-    <string name="privacy_policy_url" translatable="false">https://syncthing.net/android-privacy-policy</string>
 
     <!-- Settings item that opens issue tracker -->
     <string name="report_issue_title">Sorun Bildir</string>
@@ -707,10 +697,8 @@
     <string name="open_issue_tracker_summary">%1$s adresinde Noxfold-Sync sorun izleyicisini açın</string>
 
     <!-- URL of the issue tracker -->
-    <string name="issue_tracker_url" translatable="false">https://github.com/100pangci/syncthing-android/issues</string>
 
     <!-- URL of the GitHub wiki -->
-    <string name="wiki_url" translatable="false">https://github.com/100pangci/syncthing-android/tree/main/wiki</string>
 
     <!-- URL of the Syncthing project homepage -->
 
@@ -792,7 +780,6 @@
     <string name="save_title">Kaydet</string>
 
     <!-- Title of the "cancel" button -->
-    <string name="cancel_title">İptal</string>
 
     <!-- Title of the "save" button -->
 

@@ -11,10 +11,8 @@ import androidx.compose.runtime.setValue
 import com.nutomic.syncthingandroid.activities.DeviceActivity
 import com.nutomic.syncthingandroid.activities.FolderActivity
 import com.nutomic.syncthingandroid.activities.FolderPickerActivity
-import com.nutomic.syncthingandroid.activities.LogActivity
 import com.nutomic.syncthingandroid.activities.SyncthingActivity
 import com.nutomic.syncthingandroid.activities.SyncConditionsActivity
-import com.nutomic.syncthingandroid.activities.WebViewActivity
 import com.nutomic.syncthingandroid.service.SyncthingService
 import com.nutomic.syncthingandroid.ui.nav.AppRoute
 import com.nutomic.syncthingandroid.ui.nav.IntentAppNavigator
@@ -90,12 +88,6 @@ fun CompositionLocalsHost(
                     )
                     is AppRoute.SyncConditions -> activity.startActivity(
                         SyncConditionsActivity.createIntent(activity, route.objectPrefixAndId, route.objectReadableName)
-                    )
-                    is AppRoute.Log -> activity.startActivity(Intent(activity, LogActivity::class.java))
-                    is AppRoute.WebView -> activity.startActivity(
-                        Intent(activity, WebViewActivity::class.java).apply {
-                            putExtra(WebViewActivity.EXTRA_WEB_URL, route.url)
-                        }
                     )
                     else -> {}
                 }

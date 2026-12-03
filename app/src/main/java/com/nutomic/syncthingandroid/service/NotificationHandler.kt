@@ -4,6 +4,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -257,7 +258,15 @@ class NotificationHandler(context: Context) {
         notificationManager.notify(notificationId, n)
     }
 
-    fun showStoragePermissionRevokedNotification() {
+    /**
+     * Shows the "storage permission revoked" notification and stops the service.
+     *
+     * The service may have been started with startForegroundService(); it then has to call
+     * startForeground() before it may stop, otherwise the system treats the immediate stop
+     * as a foreground-service crash. The notification is detached from the service
+     * afterwards, so it stays visible until the user acts on it.
+     */
+    fun showStoragePermissionRevokedNotification(service: SyncthingService) {
         val intent = Intent(context, OnboardingActivity::class.java)
         val n = getNotificationBuilder(infoChannel)
             .setContentTitle(context.getString(R.string.syncthing_terminated))
@@ -267,6 +276,13 @@ class NotificationHandler(context: Context) {
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
             .build()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            service.startForeground(ID_MISSING_PERM, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            service.startForeground(ID_MISSING_PERM, n)
+        }
+        // Detach the notification so that it survives the service being stopped right after.
+        service.stopForeground(Service.STOP_FOREGROUND_DETACH)
         notificationManager.notify(ID_MISSING_PERM, n)
     }
 

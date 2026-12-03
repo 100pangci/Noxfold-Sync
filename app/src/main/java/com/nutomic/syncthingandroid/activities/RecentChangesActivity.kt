@@ -317,9 +317,9 @@ internal fun List<DiskEvent>.withoutUselessEvents(): List<DiskEvent> {
     val lastDirDeletedAt = HashMap<String, Long>()
     for (event in valid) {
         if (ChangeAction.of(event.data.action) != ChangeAction.DELETED) continue
-        lastDeletedAt.keepHighest(event.data.path, event.id)
+        lastDeletedAt.merge(event.data.path, event.id, ::maxOf)
         if (ChangeType.of(event.data.type) == ChangeType.DIR) {
-            lastDirDeletedAt.keepHighest(event.data.path, event.id)
+            lastDirDeletedAt.merge(event.data.path, event.id, ::maxOf)
         }
     }
     if (lastDeletedAt.isEmpty()) return valid
@@ -333,19 +333,6 @@ internal fun List<DiskEvent>.withoutUselessEvents(): List<DiskEvent> {
 
         supersededByDelete ||
             path.ancestorPaths().any { deletedAfter(lastDirDeletedAt, it, event.id) }
-    }
-}
-
-/**
- * Stores [value] under [key] unless a higher value is already recorded.
- *
- * Hand-rolled because the obvious alternatives — `merge`, `compute`, `putIfAbsent`, `getOrDefault` —
- * are all Java 8 default methods that require API 24, and minSdk is 23.
- */
-private fun MutableMap<String, Long>.keepHighest(key: String, value: Long) {
-    val current = this[key]
-    if (current == null || value > current) {
-        this[key] = value
     }
 }
 

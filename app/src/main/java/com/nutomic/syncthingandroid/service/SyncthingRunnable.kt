@@ -7,10 +7,12 @@ import android.net.ConnectivityManager
 import android.net.wifi.WifiManager
 import android.net.wifi.WifiManager.MulticastLock
 import android.util.Log
+import androidx.core.content.ContextCompat
 import com.nutomic.syncthingandroid.R
 import com.nutomic.syncthingandroid.SyncthingApp
 import com.nutomic.syncthingandroid.util.FileUtils
 import com.nutomic.syncthingandroid.util.RootAccess
+import com.nutomic.syncthingandroid.util.logVerbose
 import java.io.BufferedReader
 import java.io.File
 import java.io.FileOutputStream
@@ -203,7 +205,7 @@ class SyncthingRunnable(private val context: Context, command: Command) {
 
         // Restart syncthing if it exited unexpectedly while running on a separate thread.
         if (!returnStdOut && restartSyncthingNative) {
-            context.startService(Intent(context, SyncthingService::class.java)
+            ContextCompat.startForegroundService(context, Intent(context, SyncthingService::class.java)
                     .setAction(SyncthingService.ACTION_RESTART))
         }
 
@@ -212,7 +214,7 @@ class SyncthingRunnable(private val context: Context, command: Command) {
             val intent = Intent(context, SyncthingService::class.java)
             intent.action = SyncthingService.ACTION_STOP
             intent.putExtra(SyncthingService.EXTRA_STOP_AFTER_CRASHED_NATIVE, true)
-            context.startService(intent)
+            ContextCompat.startForegroundService(context, intent)
         }
 
         // Return captured command line output.
@@ -476,11 +478,7 @@ class SyncthingRunnable(private val context: Context, command: Command) {
         return process
     }
 
-    private fun logV(logMessage: String) {
-        if (verboseLog) {
-            Log.v(TAG, logMessage)
-        }
-    }
+    private fun logV(logMessage: String) = logVerbose(TAG, verboseLog, logMessage)
 
     companion object {
         private const val TAG = "SyncthingRunnable"

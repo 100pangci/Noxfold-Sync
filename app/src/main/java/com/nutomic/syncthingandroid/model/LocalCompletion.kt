@@ -2,6 +2,7 @@ package com.nutomic.syncthingandroid.model
 
 import android.util.Log
 import kotlin.math.floor
+import com.nutomic.syncthingandroid.util.logVerbose
 
 /**
  * This class caches local folder synchronization
@@ -185,11 +186,7 @@ class LocalCompletion(enableVerboseLog: Boolean) {
         }
     }
 
-    private fun logV(logMessage: String) {
-        if (ENABLE_VERBOSE_LOG) {
-            Log.v(TAG, logMessage)
-        }
-    }
+    private fun logV(logMessage: String) = logVerbose(TAG, ENABLE_VERBOSE_LOG, logMessage)
 
     companion object {
         private const val TAG = "LocalCompletion"

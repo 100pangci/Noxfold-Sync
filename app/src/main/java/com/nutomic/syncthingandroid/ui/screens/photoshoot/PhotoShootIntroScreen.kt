@@ -1,5 +1,6 @@
 package com.nutomic.syncthingandroid.ui.screens.photoshoot
 
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +19,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,6 +28,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.nutomic.syncthingandroid.R
 import com.nutomic.syncthingandroid.service.Constants
 import com.nutomic.syncthingandroid.ui.appPreferences
@@ -42,8 +47,13 @@ fun PhotoShootIntroScreen(
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
+    // Photos are written to the app-specific Android/media directory, which has not
+    // required a storage permission since Android 10.
     var hasStoragePermission by remember {
-        mutableStateOf(PermissionUtil.haveStoragePermission(context))
+        mutableStateOf(
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ||
+                PermissionUtil.haveStoragePermission(context)
+        )
     }
     var hasCameraPermission by remember {
         mutableStateOf(
@@ -56,6 +66,23 @@ fun PhotoShootIntroScreen(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasCameraPermission = granted
+    }
+    // Permissions may be granted or revoked outside the in-app dialogs (system settings,
+    // the all-files-access screen); re-check whenever the activity comes back to the front.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasStoragePermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ||
+                    PermissionUtil.haveStoragePermission(context)
+                hasCameraPermission =
+                    androidx.core.content.ContextCompat.checkSelfPermission(
+                        context, android.Manifest.permission.CAMERA
+                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     Scaffold(
@@ -109,7 +136,10 @@ fun PhotoShootIntroScreen(
                 }
                 Button(
                     onClick = {
-                        val havePermissions = PermissionUtil.haveStoragePermission(context) &&
+                        val haveStoragePermission =
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ||
+                                PermissionUtil.haveStoragePermission(context)
+                        val havePermissions = haveStoragePermission &&
                                 androidx.core.content.ContextCompat.checkSelfPermission(
                                     context, android.Manifest.permission.CAMERA
                                 ) == android.content.pm.PackageManager.PERMISSION_GRANTED

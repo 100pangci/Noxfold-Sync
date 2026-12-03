@@ -3,6 +3,7 @@ package com.nutomic.syncthingandroid.service
 import android.content.ContentResolver
 import android.database.ContentObserver
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 
@@ -82,10 +83,18 @@ private object AndroidDirectoryWatchFactory : DirectoryWatchFactory {
         directory: File,
         onEvent: (event: Int, path: String?) -> Unit,
     ): DirectoryWatch {
-        @Suppress("DEPRECATION")
-        val observer = object : FileObserver(directory.absolutePath, WATCH_MASK) {
-            override fun onEvent(event: Int, path: String?) {
-                onEvent(event, path)
+        val observer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            object : FileObserver(directory, WATCH_MASK) {
+                override fun onEvent(event: Int, path: String?) {
+                    onEvent(event, path)
+                }
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            object : FileObserver(directory.absolutePath, WATCH_MASK) {
+                override fun onEvent(event: Int, path: String?) {
+                    onEvent(event, path)
+                }
             }
         }
         return object : DirectoryWatch {
