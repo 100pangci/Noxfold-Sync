@@ -89,6 +89,9 @@ class PhotoShootActivity : ComponentActivity() {
                 PermissionChecker.PERMISSION_GRANTED
 
     private fun openCameraIntent() {
+        if (photoShootViewModel.isCameraFlowActive) {
+            return
+        }
         val pictureIntent = Intent(MediaStore.ACTION_IMAGE_CAPTURE)
         if (pictureIntent.resolveActivity(packageManager) == null) {
             Log.e(TAG, "This system does not support the ACTION_IMAGE_CAPTURE intent.")
@@ -124,6 +127,7 @@ class PhotoShootActivity : ComponentActivity() {
     }
 
     private fun handlePhotoOutcome(outcome: PhotoShootViewModel.PhotoOutcome) {
+        photoShootViewModel.onPhotoOutcomeHandled()
         val message = when (outcome) {
             PhotoShootViewModel.PhotoOutcome.Success -> R.string.photo_shoot_take_picture_success
             PhotoShootViewModel.PhotoOutcome.Failure -> R.string.photo_shoot_take_picture_failure

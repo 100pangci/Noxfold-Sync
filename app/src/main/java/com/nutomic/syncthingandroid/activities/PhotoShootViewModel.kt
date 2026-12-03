@@ -23,12 +23,17 @@ class PhotoShootViewModel(
 
     private val photoOutcomeChannel = Channel<PhotoOutcome>(Channel.BUFFERED)
     val photoOutcomes = photoOutcomeChannel.receiveAsFlow()
+    private var isHandlingCameraResult = false
+
+    val isCameraFlowActive: Boolean
+        get() = isHandlingCameraResult || savedStateHandle.get<String>(KEY_PENDING_PHOTO_URI) != null
 
     fun setPendingPhotoUri(uri: Uri) {
         savedStateHandle[KEY_PENDING_PHOTO_URI] = uri.toString()
     }
 
     fun onCameraResult(photoTaken: Boolean) {
+        isHandlingCameraResult = true
         val uri = savedStateHandle.remove<String>(KEY_PENDING_PHOTO_URI)?.let(Uri::parse)
         viewModelScope.launch {
             val photoIsValid = if (photoTaken && uri != null) {
@@ -54,6 +59,10 @@ class PhotoShootViewModel(
                 photoOutcomeChannel.send(PhotoOutcome.Failure)
             }
         }
+    }
+
+    fun onPhotoOutcomeHandled() {
+        isHandlingCameraResult = false
     }
 
     /** Reads the image header, then decodes a small bitmap to verify its pixel data. */
