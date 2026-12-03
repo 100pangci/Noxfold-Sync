@@ -3,8 +3,6 @@ package com.nutomic.syncthingandroid.activities
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.BitmapFactory
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -14,12 +12,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.core.content.FileProvider
 import androidx.core.content.PermissionChecker
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.nutomic.syncthingandroid.R
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import com.nutomic.syncthingandroid.ui.theme.ApplicationTheme
 import com.nutomic.syncthingandroid.ui.screens.photoshoot.PhotoShootIntroScreen
 import com.nutomic.syncthingandroid.util.FileUtils
@@ -30,11 +29,8 @@ import java.io.IOException
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * "Syncthing Camera" activity host, ported from the legacy PhotoShootActivity.
@@ -43,11 +39,16 @@ import kotlinx.coroutines.withContext
  */
 class PhotoShootActivity : ComponentActivity() {
 
-    private var lastPhotoUri: Uri? by androidx.compose.runtime.mutableStateOf(null)
+    private val photoShootViewModel: PhotoShootViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                photoShootViewModel.photoOutcomes.collect(::handlePhotoOutcome)
+            }
+        }
 
         // Check if required camera hardware is present.
         if (!packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) {
@@ -111,7 +112,7 @@ class PhotoShootActivity : ComponentActivity() {
 
         val photoUri = FileProvider.getUriForFile(this, "$packageName.provider", photoFile)
         pictureIntent.putExtra(MediaStore.EXTRA_OUTPUT, photoUri)
-        lastPhotoUri = photoUri
+        photoShootViewModel.setPendingPhotoUri(photoUri)
 
         cameraLauncher.launch(pictureIntent)
     }
@@ -119,77 +120,17 @@ class PhotoShootActivity : ComponentActivity() {
     private val cameraLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        val uri = lastPhotoUri
-        lastPhotoUri = null
-        lifecycleScope.launch {
-            val imageIsValid = if (result.resultCode == RESULT_OK && uri != null) {
-                try {
-                    withContext(Dispatchers.IO) { isPhotoDecodable(uri) }
-                } catch (e: CancellationException) {
-                    withContext(NonCancellable + Dispatchers.IO) { deleteTemporaryPhoto(uri) }
-                    throw e
-                } catch (e: Exception) {
-                    Log.d(TAG, "Camera result is not a decodable image.", e)
-                    false
-                }
-            } else {
-                false
-            }
-
-            if (imageIsValid) {
-                android.widget.Toast.makeText(
-                    this@PhotoShootActivity,
-                    R.string.photo_shoot_take_picture_success,
-                    android.widget.Toast.LENGTH_SHORT,
-                ).show()
-                finish()
-            } else {
-                if (uri != null) {
-                    withContext(Dispatchers.IO) { deleteTemporaryPhoto(uri) }
-                }
-                android.widget.Toast.makeText(
-                    this@PhotoShootActivity,
-                    R.string.photo_shoot_take_picture_failure,
-                    android.widget.Toast.LENGTH_SHORT,
-                ).show()
-            }
-        }
+        photoShootViewModel.onCameraResult(result.resultCode == RESULT_OK)
     }
 
-    /** Reads the image header, then decodes a small bitmap to verify its pixel data. */
-    private fun isPhotoDecodable(uri: Uri): Boolean {
-        val bounds = BitmapFactory.Options().apply {
-            inJustDecodeBounds = true
+    private fun handlePhotoOutcome(outcome: PhotoShootViewModel.PhotoOutcome) {
+        val message = when (outcome) {
+            PhotoShootViewModel.PhotoOutcome.Success -> R.string.photo_shoot_take_picture_success
+            PhotoShootViewModel.PhotoOutcome.Failure -> R.string.photo_shoot_take_picture_failure
         }
-        val boundsInput = contentResolver.openInputStream(uri) ?: return false
-        boundsInput.use {
-            BitmapFactory.decodeStream(it, null, bounds)
-        }
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
-            return false
-        }
-
-        var sampleSize = 1
-        while (bounds.outWidth / sampleSize > MAX_VALIDATION_DIMENSION ||
-            bounds.outHeight / sampleSize > MAX_VALIDATION_DIMENSION
-        ) {
-            sampleSize *= 2
-        }
-        val decodeOptions = BitmapFactory.Options().apply {
-            inSampleSize = sampleSize
-        }
-        val bitmap = contentResolver.openInputStream(uri)?.use {
-            BitmapFactory.decodeStream(it, null, decodeOptions)
-        } ?: return false
-        bitmap.recycle()
-        return true
-    }
-
-    private fun deleteTemporaryPhoto(uri: Uri) {
-        try {
-            contentResolver.delete(uri, null, null)
-        } catch (e: Exception) {
-            Log.e(TAG, "Delete temporary file FAILED", e)
+        android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_SHORT).show()
+        if (outcome == PhotoShootViewModel.PhotoOutcome.Success) {
+            finish()
         }
     }
 
@@ -205,6 +146,5 @@ class PhotoShootActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "PhotoShootActivity"
-        private const val MAX_VALIDATION_DIMENSION = 1024
     }
 }
