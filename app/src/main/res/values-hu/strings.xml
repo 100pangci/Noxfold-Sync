@@ -145,7 +145,6 @@
 
     <!-- Suggest File Manager App Dialog -->
     <string name="suggest_file_manager_app_dialog_title">Nincs kompatibilis fájlkezelő alkalmazás</string>
-    <string name="suggest_file_manager_app_dialog_text">Javasoljuk, hogy telepítse a \'Material Files\' nyílt forráskódú fájlkezelő alkalmazást. Szeretné megnyitni az alkalmazásbolt oldalát?</string>
 
     <!-- DeviceListFragment -->
 
@@ -411,16 +410,12 @@
     <!-- WebViewActivity -->
 
     <!-- Dialog title displayed when an invalid ssl certificate was found -->
-    <string name="security_notice">Biztonsági értesítés</string>
 
     <!-- Dialog message if an invalid ssl certificate was detected -->
-    <string name="ssl_cert_invalid_text">Úgy tűnik, hogy a %1$s webhelyen érvénytelen tanúsítvány van az SSL-titkosításhoz. Folytassuk?</string>
 
     <!-- Text for WebViewActivity loading page -->
-    <string name="web_page_loading">Weblap betöltése: \n%1$s…</string>
 
     <!-- Text for WebViewActivity openBrowser action button -->
-    <string name="open_in_browser">Megnyitás böngészőben</string>
 
     <!-- SettingsFragment -->
 
@@ -440,7 +435,6 @@
     <string name="preference_app_theme_follow_system">Rendszer követése</string>
     <string name="preference_app_theme_follow_light">Világos</string>
     <string name="preference_app_theme_follow_dark">Sötét</string>
-    <string name="preference_app_theme_amoled" translatable="false">AMOLED</string>
 
     <string name="category_behaviour">Viselkedés</string>
     <string name="category_syncthing_options">Syncthing opciók</string>
@@ -613,13 +607,11 @@
     <string name="folder_picker_root_browse">Böngészés roottal</string>
 
     <string name="socks_proxy_address_title">SOCKS5 proxy</string>
-    <string name="socks_proxy_address_example" translatable="false">socks5://192.168.0.1:1080</string>
 
     <!-- Toast after entering invalid socks proxy address -->
     <string name="toast_invalid_socks_proxy_address">A bemenet sérti a proxy szintaxist \'socks5://[IP/HOSTNAME]:[PORT]\'</string>
 
     <string name="http_proxy_address_title">HTTP(S) proxy</string>
-    <string name="http_proxy_address_example" translatable="false">http://192.168.0.1:8080</string>
 
     <!-- Toast after entering invalid http proxy address -->
     <string name="toast_invalid_http_proxy_address">A bemenet sérti a proxy szintaxist \'http://[IP/HOSTNAME]:[PORT]\'</string>
@@ -691,14 +683,12 @@
     <!-- Menu item linking support forum -->
     <string name="syncthing_forum_title">Syncthing Fórum</string>
     <string name="syncthing_forum_summary">Látogasson el a Syncthing Fórumra és kérjen segítséget</string>
-    <string name="syncthing_forum_url" translatable="false">https://forum.syncthing.net/</string>
 
     <!-- Menu item for pizza -->
 
     <!-- Menu item linking privacy policy -->
     <string name="privacy_title">Adatvédelmi szabályzat</string>
     <string name="privacy_summary">Nyissa meg a Noxfold-Sync adatvédelmi szabályzatát, amely a személyes adatok (pl. helyadatok) - ha van ilyen - felhasználását ismerteti.</string>
-    <string name="privacy_policy_url" translatable="false">https://syncthing.net/android-privacy-policy</string>
 
     <!-- Settings item that opens issue tracker -->
     <string name="report_issue_title">Hibabejelentés</string>
@@ -707,10 +697,8 @@
     <string name="open_issue_tracker_summary">Nyissa meg a Noxfold-Sync hibakövetőt a következő címen %1$s</string>
 
     <!-- URL of the issue tracker -->
-    <string name="issue_tracker_url" translatable="false">https://github.com/100pangci/syncthing-android/issues</string>
 
     <!-- URL of the GitHub wiki -->
-    <string name="wiki_url" translatable="false">https://github.com/100pangci/syncthing-android/tree/main/wiki</string>
 
     <!-- URL of the Syncthing project homepage -->
 
@@ -792,7 +780,6 @@
     <string name="save_title">Mentés</string>
 
     <!-- Title of the "cancel" button -->
-    <string name="cancel_title">Mégsem</string>
 
     <!-- Title of the "save" button -->
 

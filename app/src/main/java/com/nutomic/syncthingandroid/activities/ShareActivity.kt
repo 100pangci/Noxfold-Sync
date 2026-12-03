@@ -7,6 +7,7 @@ import android.text.TextUtils
 import android.util.Log
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.content.IntentCompat
 import com.nutomic.syncthingandroid.R
 import com.nutomic.syncthingandroid.ui.theme.ApplicationTheme
 import com.nutomic.syncthingandroid.ui.CompositionLocalsHost
@@ -29,8 +30,7 @@ class ShareActivity : SyncthingActivity() {
         if (action != null) {
             if (action == Intent.ACTION_SEND) {
                 try {
-                    @Suppress("DEPRECATION")
-                    val uri = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+                    val uri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
                     if (uri != null) {
                         extrasToCopy.add(uri)
                     }
@@ -39,8 +39,9 @@ class ShareActivity : SyncthingActivity() {
                 }
             } else if (action == Intent.ACTION_SEND_MULTIPLE) {
                 try {
-                    @Suppress("DEPRECATION")
-                    val extras = intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
+                    val extras = IntentCompat.getParcelableArrayListExtra(
+                        intent, Intent.EXTRA_STREAM, Uri::class.java
+                    )
                     if (extras != null) {
                         extrasToCopy.addAll(extras)
                     }

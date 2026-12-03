@@ -67,11 +67,6 @@ internal data class PickerEntry(
     val isDirectory: Boolean,
 )
 
-/** Single-quotes a path for safe use inside a root shell command. */
-internal fun shellQuote(value: String): String {
-    return "'" + value.replace("'", "'\\''") + "'"
-}
-
 /**
  * Parses `ls -Ap` output (directories carry a trailing slash) into entries of [parentPath].
  */
@@ -277,7 +272,7 @@ fun FolderPickerScreen(
                             try {
                                 val created = withContext(Dispatchers.IO) {
                                     if (useRoot) {
-                                        RootAccess.code("mkdir ${shellQuote(target.absolutePath)}") == 0
+                                        RootAccess.code("mkdir ${Util.shellQuote(target.absolutePath)}") == 0
                                     } else {
                                         target.mkdir()
                                     }
@@ -401,7 +396,7 @@ internal fun listEntries(location: File, rootBrowse: Boolean): List<PickerEntry>
     val comparator = compareByDescending<PickerEntry> { it.isDirectory }
         .thenBy { it.name.lowercase() }
     return if (rootBrowse) {
-        val out = RootAccess.out("ls -Ap ${shellQuote(location.absolutePath)}")
+        val out = RootAccess.out("ls -Ap ${Util.shellQuote(location.absolutePath)}")
         parseLsApOutput(out, location.absolutePath).sortedWith(comparator)
     } else {
         location.listFiles()

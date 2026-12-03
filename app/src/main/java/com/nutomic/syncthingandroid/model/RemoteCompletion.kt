@@ -2,6 +2,7 @@ package com.nutomic.syncthingandroid.model
 
 import android.util.Log
 import kotlin.math.floor
+import com.nutomic.syncthingandroid.util.logVerbose
 
 /**
  * This class caches remote folder and device synchronization
@@ -246,11 +247,7 @@ class RemoteCompletion(enableVerboseLog: Boolean) {
         return if (deviceId.isEmpty()) "" else deviceId.substring(0, 7)
     }
 
-    private fun logV(logMessage: String) {
-        if (ENABLE_VERBOSE_LOG) {
-            Log.v(TAG, logMessage)
-        }
-    }
+    private fun logV(logMessage: String) = logVerbose(TAG, ENABLE_VERBOSE_LOG, logMessage)
 
     companion object {
         private const val TAG = "RemoteCompletion"

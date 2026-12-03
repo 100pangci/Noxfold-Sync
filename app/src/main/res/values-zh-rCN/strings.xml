@@ -145,7 +145,6 @@
 
     <!-- Suggest File Manager App Dialog -->
     <string name="suggest_file_manager_app_dialog_title">没有找到兼容的文件管理器</string>
-    <string name="suggest_file_manager_app_dialog_text">我们建议您安装开源文件管理器应用“Material Files”。您想打开其应用商店页面吗？</string>
 
     <!-- DeviceListFragment -->
 
@@ -420,16 +419,12 @@
     <!-- WebViewActivity -->
 
     <!-- Dialog title displayed when an invalid ssl certificate was found -->
-    <string name="security_notice">安全通知</string>
 
     <!-- Dialog message if an invalid ssl certificate was detected -->
-    <string name="ssl_cert_invalid_text">位于 %1$s 的网站似乎具有无效的 SSL 加密证书。继续？</string>
 
     <!-- Text for WebViewActivity loading page -->
-    <string name="web_page_loading">正在加载网页：\n%1$s …</string>
 
     <!-- Text for WebViewActivity openBrowser action button -->
-    <string name="open_in_browser">在浏览器中打开</string>
 
     <!-- SettingsFragment -->
 
@@ -449,7 +444,6 @@
     <string name="preference_app_theme_follow_system">遵循系统</string>
     <string name="preference_app_theme_follow_light">浅色</string>
     <string name="preference_app_theme_follow_dark">深色</string>
-    <string name="preference_app_theme_amoled" translatable="false">AMOLED</string>
 
     <string name="category_behaviour">行为</string>
     <string name="category_syncthing_options">Syncthing 选项</string>
@@ -622,13 +616,11 @@
     <string name="folder_picker_root_browse">Root 浏览</string>
 
     <string name="socks_proxy_address_title">SOCKS5 代理</string>
-    <string name="socks_proxy_address_example" translatable="false">socks5://192.168.0.1:1080</string>
 
     <!-- Toast after entering invalid socks proxy address -->
     <string name="toast_invalid_socks_proxy_address">请按照“socks5://[IP/主机名]:[端口]”的格式输入代理地址</string>
 
     <string name="http_proxy_address_title">HTTP(S) 代理</string>
-    <string name="http_proxy_address_example" translatable="false">http://192.168.0.1:8080</string>
 
     <!-- Toast after entering invalid http proxy address -->
     <string name="toast_invalid_http_proxy_address">请按照“http://[IP/主机名]:[端口]”的格式输入代理地址</string>
@@ -700,14 +692,12 @@
     <!-- Menu item linking support forum -->
     <string name="syncthing_forum_title">Syncthing 论坛</string>
     <string name="syncthing_forum_summary">前往 Syncthing 论坛获取支持</string>
-    <string name="syncthing_forum_url" translatable="false">https://forum.syncthing.net/</string>
 
     <!-- Menu item for pizza -->
 
     <!-- Menu item linking privacy policy -->
     <string name="privacy_title">隐私政策</string>
     <string name="privacy_summary">打开 Noxfold-Sync 的隐私政策，其中说明了个人数据（如位置信息）的使用方式。</string>
-    <string name="privacy_policy_url" translatable="false">https://syncthing.net/android-privacy-policy</string>
 
     <!-- Settings item that opens issue tracker -->
     <string name="report_issue_title">报告问题</string>
@@ -716,10 +706,8 @@
     <string name="open_issue_tracker_summary">打开位于 %1$s 的 Noxfold-Sync 问题跟踪页</string>
 
     <!-- URL of the issue tracker -->
-    <string name="issue_tracker_url" translatable="false">https://github.com/100pangci/syncthing-android/issues</string>
 
     <!-- URL of the GitHub wiki -->
-    <string name="wiki_url" translatable="false">https://github.com/100pangci/syncthing-android/tree/main/wiki</string>
 
     <!-- URL of the Syncthing project homepage -->
 
@@ -801,7 +789,6 @@
     <string name="save_title">保存</string>
 
     <!-- Title of the "cancel" button -->
-    <string name="cancel_title">取消</string>
 
     <!-- Title of the "save" button -->
 

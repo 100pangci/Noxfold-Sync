@@ -3,21 +3,22 @@ package com.nutomic.syncthingandroid.activities
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.core.content.FileProvider
 import androidx.core.content.PermissionChecker
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.nutomic.syncthingandroid.R
-import android.os.Environment
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import com.nutomic.syncthingandroid.ui.theme.ApplicationTheme
 import com.nutomic.syncthingandroid.ui.screens.photoshoot.PhotoShootIntroScreen
 import com.nutomic.syncthingandroid.util.FileUtils
@@ -28,6 +29,8 @@ import java.io.IOException
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
 
 /**
  * "Syncthing Camera" activity host, ported from the legacy PhotoShootActivity.
@@ -36,11 +39,16 @@ import java.util.Locale
  */
 class PhotoShootActivity : ComponentActivity() {
 
-    private var lastPhotoUri: Uri? by androidx.compose.runtime.mutableStateOf(null)
+    private val photoShootViewModel: PhotoShootViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                photoShootViewModel.photoOutcomes.collect(::handlePhotoOutcome)
+            }
+        }
 
         // Check if required camera hardware is present.
         if (!packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) {
@@ -55,7 +63,11 @@ class PhotoShootActivity : ComponentActivity() {
         val prefEnableSyncthingCamera =
             com.nutomic.syncthingandroid.util.PreferenceManager.getDefaultSharedPreferences(this)
                 .getBoolean(com.nutomic.syncthingandroid.service.Constants.PREF_ENABLE_SYNCTHING_CAMERA, false)
-        val haveRequiredPermissions = PermissionUtil.haveStoragePermission(this) && haveCameraPermission()
+        // Pictures go to the app-specific Android/media directory, which needs no storage
+        // permission since Android 10; only the legacy path on older releases does.
+        val needsStoragePermission =
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.Q && !PermissionUtil.haveStoragePermission(this)
+        val haveRequiredPermissions = !needsStoragePermission && haveCameraPermission()
         if (prefEnableSyncthingCamera && haveRequiredPermissions) {
             // Take a shortcut and offer to take a picture instantly.
             openCameraIntent()
@@ -77,6 +89,9 @@ class PhotoShootActivity : ComponentActivity() {
                 PermissionChecker.PERMISSION_GRANTED
 
     private fun openCameraIntent() {
+        if (photoShootViewModel.isCameraFlowActive) {
+            return
+        }
         val pictureIntent = Intent(MediaStore.ACTION_IMAGE_CAPTURE)
         if (pictureIntent.resolveActivity(packageManager) == null) {
             Log.e(TAG, "This system does not support the ACTION_IMAGE_CAPTURE intent.")
@@ -100,7 +115,7 @@ class PhotoShootActivity : ComponentActivity() {
 
         val photoUri = FileProvider.getUriForFile(this, "$packageName.provider", photoFile)
         pictureIntent.putExtra(MediaStore.EXTRA_OUTPUT, photoUri)
-        lastPhotoUri = photoUri
+        photoShootViewModel.setPendingPhotoUri(photoUri)
 
         cameraLauncher.launch(pictureIntent)
     }
@@ -108,31 +123,19 @@ class PhotoShootActivity : ComponentActivity() {
     private val cameraLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        val uri = lastPhotoUri
-        lastPhotoUri = null
-        if (result.resultCode == RESULT_OK && uri != null) {
-            try {
-                MediaStore.Images.Media.getBitmap(contentResolver, uri).width
-                android.widget.Toast.makeText(
-                    this, R.string.photo_shoot_take_picture_success, android.widget.Toast.LENGTH_SHORT
-                ).show()
-                finish()
-                return@registerForActivityResult
-            } catch (e: Exception) {
-                Log.d(TAG, "User cancelled or failed to take a picture.")
-            }
+        photoShootViewModel.onCameraResult(result.resultCode == RESULT_OK)
+    }
+
+    private fun handlePhotoOutcome(outcome: PhotoShootViewModel.PhotoOutcome) {
+        photoShootViewModel.onPhotoOutcomeHandled()
+        val message = when (outcome) {
+            PhotoShootViewModel.PhotoOutcome.Success -> R.string.photo_shoot_take_picture_success
+            PhotoShootViewModel.PhotoOutcome.Failure -> R.string.photo_shoot_take_picture_failure
         }
-        // Failure: clean up the temp file.
-        if (uri != null) {
-            try {
-                contentResolver.delete(uri, null, null)
-            } catch (e: Exception) {
-                Log.e(TAG, "Delete temporary file FAILED", e)
-            }
+        android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_SHORT).show()
+        if (outcome == PhotoShootViewModel.PhotoOutcome.Success) {
+            finish()
         }
-        android.widget.Toast.makeText(
-            this, R.string.photo_shoot_take_picture_failure, android.widget.Toast.LENGTH_SHORT
-        ).show()
     }
 
     private fun createImageFile(): File? {

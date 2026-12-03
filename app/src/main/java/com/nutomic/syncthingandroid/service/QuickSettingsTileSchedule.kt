@@ -12,7 +12,7 @@ import android.util.Log
 import com.nutomic.syncthingandroid.util.PreferenceManager
 
 import com.nutomic.syncthingandroid.R
-import com.nutomic.syncthingandroid.util.Util
+import com.nutomic.syncthingandroid.util.logVerbose
 
 class QuickSettingsTileSchedule : TileService(), ServiceConnection, SyncthingService.OnServiceStateChangeListener {
 
@@ -83,8 +83,7 @@ class QuickSettingsTileSchedule : TileService(), ServiceConnection, SyncthingSer
         val tile = qsTile ?: return false
         val prefs = preferences ?: return false
 
-        // Look through running services to see whether the app is currently running.
-        val syncthingRunning = Util.isServiceRunning(application, SyncthingService::class.java)
+        val syncthingRunning = SyncthingService.isRunning
 
         // Disable tile if app is not running, schedule is off, or syncthing is force-started/stopped.
         if (syncthingRunning &&
@@ -141,10 +140,7 @@ class QuickSettingsTileSchedule : TileService(), ServiceConnection, SyncthingSer
         refreshTile()
     }
 
-    private fun logV(logMessage: String) {
-        if (!ENABLE_VERBOSE_LOG) return
-        Log.v(TAG, logMessage)
-    }
+    private fun logV(logMessage: String) = logVerbose(TAG, ENABLE_VERBOSE_LOG, logMessage)
 
     companion object {
         private const val TAG = "QuickSettingsTileSchedule"

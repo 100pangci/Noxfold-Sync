@@ -1,6 +1,5 @@
 package com.nutomic.syncthingandroid.util
 
-import android.app.ActivityManager
 import android.content.Context
 import android.content.res.Configuration
 import android.app.UiModeManager
@@ -482,21 +481,6 @@ object Util {
     fun getLocalZonedDateTime(): String {
         return ZonedDateTime.ofLocal(LocalDateTime.now(), ZoneId.of("UTC"), ZoneOffset.UTC)
             .format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)
-    }
-
-    /**
-     * Returns true if the given service class is currently running.
-     * Note: getRunningServices() is deprecated and only returns a cached
-     * snapshot on recent Android versions, which is fine for this check.
-     */
-    fun isServiceRunning(context: Context, serviceClass: Class<*>): Boolean {
-        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-        for (service in am.getRunningServices(Int.MAX_VALUE)) {
-            if (serviceClass.name == service.service.className) {
-                return true
-            }
-        }
-        return false
     }
 
     /**

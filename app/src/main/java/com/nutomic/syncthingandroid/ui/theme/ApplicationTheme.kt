@@ -38,6 +38,10 @@ const val APP_THEME_AMOLED = 3
 private val LIGHT_SCRIM = android.graphics.Color.argb(0xe6, 0xFF, 0xFF, 0xFF)
 private val DARK_SCRIM = android.graphics.Color.argb(0x80, 0x1b, 0x1b, 0x1b)
 
+/** Window background tones matching the theme resources, used when the app overrides uiMode. */
+private const val WINDOW_BACKGROUND_LIGHT = 0xFFFFFBFE.toInt()
+private const val WINDOW_BACKGROUND_DARK = 0xFF1C1B1F.toInt()
+
 /**
  * True while the pure AMOLED theme is active. Surfaces that deliberately keep a
  * container tone in the other themes (cards, code blocks) use this to switch to a
@@ -105,6 +109,18 @@ fun ApplicationTheme(
     }
     val context = LocalContext.current
     val activity = remember(context) { context.findComponentActivity() }
+    // The platform theme follows uiMode, which may differ from a forced app theme. Repaint
+    // the window background once the real theme is known so the area behind Compose does
+    // not flash the wrong colour.
+    DisposableEffect(activity, appTheme, isDarkTheme) {
+        val background = when {
+            appTheme == APP_THEME_AMOLED -> android.graphics.Color.BLACK
+            isDarkTheme -> WINDOW_BACKGROUND_DARK
+            else -> WINDOW_BACKGROUND_LIGHT
+        }
+        activity?.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(background))
+        onDispose {}
+    }
     DisposableEffect(activity, isDarkTheme) {
         activity?.enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(

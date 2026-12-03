@@ -3,8 +3,7 @@ package com.nutomic.syncthingandroid.receiver
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.os.Build
-
+import androidx.core.content.ContextCompat
 import com.nutomic.syncthingandroid.service.AppPrefs
 import com.nutomic.syncthingandroid.service.SyncthingService
 
@@ -31,17 +30,14 @@ class BootReceiver : BroadcastReceiver() {
 
     companion object {
         /**
-         * Workaround for starting service from background on Android 8+.
-         *
-         * https://stackoverflow.com/a/44505719/1837158
+         * Starts the service as a foreground service so it may also be started from the
+         * background (boot, package replacement, broadcast automation).
          */
         fun startServiceCompat(context: Context) {
-            val intent = Intent(context, SyncthingService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
-            }
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, SyncthingService::class.java),
+            )
         }
     }
 }

@@ -19,15 +19,8 @@ abstract class IntentAppNavigator(protected val activity: Activity) : AppNavigat
     override fun openFolderEdit(folderId: String?, isCreate: Boolean) =
         navigateTo(AppRoute.FolderEdit(folderId = folderId, isCreate = isCreate))
 
-    override fun openSyncConditions(objectPrefixAndId: String, objectReadableName: String) =
-        navigateTo(AppRoute.SyncConditions(objectPrefixAndId, objectReadableName))
-
     override fun openFolderPicker(initialDirectory: String?, rootDirectory: String?) =
         navigateTo(AppRoute.FolderPicker(initialDirectory, rootDirectory))
-
-    override fun openLog() = navigateTo(AppRoute.Log)
-
-    override fun openWebView(url: String) = navigateTo(AppRoute.WebView(url))
 
     override fun openSettings(startDestination: String?) {
         val intent = Intent(activity, SettingsActivity::class.java)

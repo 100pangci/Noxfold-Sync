@@ -145,7 +145,6 @@
 
     <!-- Suggest File Manager App Dialog -->
     <string name="suggest_file_manager_app_dialog_title">Kein kompatibler Dateimanager gefunden</string>
-    <string name="suggest_file_manager_app_dialog_text">Wir empfehlen, die Open-Source App „Material Files“ zu installieren. Soll ihre Seite im App-Store aufrufen werden?</string>
 
     <!-- DeviceListFragment -->
 
@@ -411,16 +410,12 @@
     <!-- WebViewActivity -->
 
     <!-- Dialog title displayed when an invalid ssl certificate was found -->
-    <string name="security_notice">Sicherheitshinweis</string>
 
     <!-- Dialog message if an invalid ssl certificate was detected -->
-    <string name="ssl_cert_invalid_text">Die Webseite „%1$s“ scheint ein ungültiges SSL-Zertifikat zur Verschlüsselung aufzuweisen. Fortfahren?</string>
 
     <!-- Text for WebViewActivity loading page -->
-    <string name="web_page_loading">Webseite laden: \n%1$s …</string>
 
     <!-- Text for WebViewActivity openBrowser action button -->
-    <string name="open_in_browser">In Browser öffnen</string>
 
     <!-- SettingsFragment -->
 
@@ -440,7 +435,6 @@
     <string name="preference_app_theme_follow_system">Dem System folgen</string>
     <string name="preference_app_theme_follow_light">Hell</string>
     <string name="preference_app_theme_follow_dark">Dunkel</string>
-    <string name="preference_app_theme_amoled" translatable="false">AMOLED</string>
 
     <string name="category_behaviour">Verhalten</string>
     <string name="category_syncthing_options">Syncthing-Optionen</string>
@@ -613,13 +607,11 @@
     <string name="folder_picker_root_browse">Mit root browsen</string>
 
     <string name="socks_proxy_address_title">SOCKS5-Proxy</string>
-    <string name="socks_proxy_address_example" translatable="false">socks5://192.168.0.1:1080</string>
 
     <!-- Toast after entering invalid socks proxy address -->
     <string name="toast_invalid_socks_proxy_address">Die Eingabe entspricht nicht der Form „socks5://[IP/HOSTNAME]:[PORT]“</string>
 
     <string name="http_proxy_address_title">HTTP(S)-Proxy</string>
-    <string name="http_proxy_address_example" translatable="false">http://192.168.0.1:8080</string>
 
     <!-- Toast after entering invalid http proxy address -->
     <string name="toast_invalid_http_proxy_address">Die Eingabe entspricht nicht der Form „http://[IP/HOSTNAME]:[PORT]“</string>
@@ -691,14 +683,12 @@
     <!-- Menu item linking support forum -->
     <string name="syncthing_forum_title">Syncthing-Forum</string>
     <string name="syncthing_forum_summary">Das Syncthing-Forum besuchen und Unterstützung erhalten</string>
-    <string name="syncthing_forum_url" translatable="false">https://forum.syncthing.net/</string>
 
     <!-- Menu item for pizza -->
 
     <!-- Menu item linking privacy policy -->
     <string name="privacy_title">Datenschutzerklärung</string>
     <string name="privacy_summary">Die Datenschutzerklärung von Noxfold-Sync öffnen, welche die Verwendung personenbezogener Daten (falls vorhanden), z. B. des Standorts, abdeckt.</string>
-    <string name="privacy_policy_url" translatable="false">https://syncthing.net/android-privacy-policy</string>
 
     <!-- Settings item that opens issue tracker -->
     <string name="report_issue_title">Fehler melden</string>
@@ -707,10 +697,8 @@
     <string name="open_issue_tracker_summary">Noxfold-Sync-Fehlersammlung bei %1$s öffnen</string>
 
     <!-- URL of the issue tracker -->
-    <string name="issue_tracker_url" translatable="false">https://github.com/100pangci/syncthing-android/issues</string>
 
     <!-- URL of the GitHub wiki -->
-    <string name="wiki_url" translatable="false">https://github.com/100pangci/syncthing-android/tree/main/wiki</string>
 
     <!-- URL of the Syncthing project homepage -->
 
@@ -792,7 +780,6 @@
     <string name="save_title">Speichern</string>
 
     <!-- Title of the "cancel" button -->
-    <string name="cancel_title">Abbrechen</string>
 
     <!-- Title of the "save" button -->
 

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.util.Log
+import com.nutomic.syncthingandroid.util.OnResultListener1
 import com.nutomic.syncthingandroid.util.PreferenceManager
 import com.nutomic.syncthingandroid.SyncthingApp
 import com.nutomic.syncthingandroid.activities.ShareActivity
@@ -120,10 +121,6 @@ class RestApi(
 
     fun interface OnConfigChangedListener {
         fun onConfigChanged()
-    }
-
-    fun interface OnResultListener1<T> {
-        fun onResult(t: T)
     }
 
     interface OnReceiveEventListener {

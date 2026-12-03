@@ -32,18 +32,32 @@ class AppConfigReceiver : BroadcastReceiver() {
             ACTION_FOLLOW -> {
                 Log.d(TAG, "followRunConditions by intent")
                 setPrefBtnStateForceStartStopAndNotify(context, Constants.BTNSTATE_NO_FORCE_START_STOP)
-                BootReceiver.startServiceCompat(context)
+                startServiceFromBroadcast(context)
             }
             ACTION_START -> {
                 Log.d(TAG, "forceStart by intent")
                 setPrefBtnStateForceStartStopAndNotify(context, Constants.BTNSTATE_FORCE_START)
-                BootReceiver.startServiceCompat(context)
+                startServiceFromBroadcast(context)
             }
             ACTION_STOP -> {
                 Log.d(TAG, "forceStop by intent")
                 setPrefBtnStateForceStartStopAndNotify(context, Constants.BTNSTATE_FORCE_STOP)
             }
             else -> Log.w(TAG, "invalid intent action: $intentAction")
+        }
+    }
+
+    /**
+     * Starts the service from this custom broadcast. Android 12+ may reject a foreground
+     * service start from the background because this action is not in the FGS exemption
+     * list; the force state is already persisted, so it is applied the next time the
+     * service starts instead of crashing the broadcast receiver.
+     */
+    private fun startServiceFromBroadcast(context: Context) {
+        try {
+            BootReceiver.startServiceCompat(context)
+        } catch (e: IllegalStateException) {
+            Log.w(TAG, "Failed to start SyncthingService from broadcast", e)
         }
     }
 

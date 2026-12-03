@@ -20,10 +20,6 @@ import kotlinx.coroutines.withContext
  */
 class ConfigRouter(context: Context) {
 
-    fun interface OnResultListener1<T> {
-        fun onResult(t: T)
-    }
-
     private val configXml: ConfigXml = ConfigXml(context)
 
     @Synchronized

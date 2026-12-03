@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.media.MediaScannerConnection
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
@@ -14,6 +15,7 @@ import com.nutomic.syncthingandroid.model.Device
 import com.nutomic.syncthingandroid.model.Event
 import com.nutomic.syncthingandroid.model.FolderStatus
 import com.nutomic.syncthingandroid.util.json as jsonCodec
+import com.nutomic.syncthingandroid.util.logVerbose
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
@@ -399,16 +401,26 @@ class EventPoller(
                     Log.i(TAG, "onItemFinished: MediaStore, Skip file deletion because file exists: $fullFilePath")
                     return
                 }
-                Log.i(TAG, "onItemFinished: MediaStore, Deleting file: $fullFilePath")
-                val contentUri = MediaStore.Files.getContentUri("external")
-                val resolver = context.contentResolver
-                pollerScope.launch(Dispatchers.IO) {
-                    val deleted = resolver.delete(
-                        contentUri,
-                        MediaStore.Images.ImageColumns.DATA + " = ?",
-                        arrayOf(fullFilePath)
-                    )
-                    logV("onItemFinished: MediaStore delete result=$deleted for $fullFilePath")
+                Log.i(TAG, "onItemFinished: MediaStore, Removing deleted file: $fullFilePath")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    // Scoped storage rejects direct DATA-column mutations. Scanning a path
+                    // that no longer exists makes MediaProvider reconcile its database and
+                    // remove the stale row.
+                    MediaScannerConnection.scanFile(context, arrayOf(fullFilePath), null, null)
+                } else {
+                    // API 26-29: legacy storage is active (requestLegacyExternalStorage on
+                    // Q), so delete the row directly. This also covers rows the Android 10
+                    // scanner's reconciliation skips, e.g. ones with a null FORMAT column.
+                    val resolver = context.contentResolver
+                    pollerScope.launch(Dispatchers.IO) {
+                        @Suppress("DEPRECATION")
+                        val deleted = resolver.delete(
+                            MediaStore.Files.getContentUri("external"),
+                            MediaStore.Images.ImageColumns.DATA + " = ?",
+                            arrayOf(fullFilePath),
+                        )
+                        logV("onItemFinished: MediaStore delete result=$deleted for $fullFilePath")
+                    }
                 }
             }
             "update" -> {                       // file contents changed
@@ -477,11 +489,7 @@ class EventPoller(
         }
     }
 
-    private fun logV(logMessage: String) {
-        if (verboseLog) {
-            Log.v(TAG, logMessage)
-        }
-    }
+    private fun logV(logMessage: String) = logVerbose(TAG, verboseLog, logMessage)
 
     companion object {
         private const val TAG = "EventPoller"

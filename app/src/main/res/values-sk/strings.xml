@@ -147,7 +147,6 @@
 
     <!-- Suggest File Manager App Dialog -->
     <string name="suggest_file_manager_app_dialog_title">Nenašla sa žiadna kompatibilná aplikácia správcu súborov</string>
-    <string name="suggest_file_manager_app_dialog_text">Odporúčame vám nainštalovať open-source aplikáciu správcu súborov „Material Files“. Chcete otvoriť jej stránku v obchode s aplikáciami?</string>
 
     <!-- DeviceListFragment -->
 
@@ -416,17 +415,12 @@ IGNOROVAŤ PODMIENKY SPUSTENIA</string>
     <!-- WebViewActivity -->
 
     <!-- Dialog title displayed when an invalid ssl certificate was found -->
-    <string name="security_notice">Bezpečnostné oznámenie</string>
 
     <!-- Dialog message if an invalid ssl certificate was detected -->
-    <string name="ssl_cert_invalid_text">Zdá sa, že webová stránka %1$s má neplatný certifikát pre šifrovanie SSL. Pokračovať?</string>
 
     <!-- Text for WebViewActivity loading page -->
-    <string name="web_page_loading">Načítava sa webová stránka:
-\n%1$s …</string>
 
     <!-- Text for WebViewActivity openBrowser action button -->
-    <string name="open_in_browser">Otvoriť v prehliadači</string>
 
     <!-- SettingsFragment -->
 
@@ -446,7 +440,6 @@ IGNOROVAŤ PODMIENKY SPUSTENIA</string>
     <string name="preference_app_theme_follow_system">Podľa systému</string>
     <string name="preference_app_theme_follow_light">Svetlý</string>
     <string name="preference_app_theme_follow_dark">Tmavý</string>
-    <string name="preference_app_theme_amoled" translatable="false">AMOLED</string>
 
     <string name="category_behaviour">Správanie</string>
     <string name="category_syncthing_options">Nastavenia Syncthing</string>
@@ -619,13 +612,11 @@ IGNOROVAŤ PODMIENKY SPUSTENIA</string>
     <string name="folder_picker_root_browse">Prehliadať s rootom</string>
 
     <string name="socks_proxy_address_title">Proxy SOCKS5</string>
-    <string name="socks_proxy_address_example" translatable="false">socks5://192.168.0.1:1080</string>
 
     <!-- Toast after entering invalid socks proxy address -->
     <string name="toast_invalid_socks_proxy_address">Vstup porušuje syntax proxy \'socks5://[IP/HOSTNAME]:[PORT]\'</string>
 
     <string name="http_proxy_address_title">Proxy HTTP(S)</string>
-    <string name="http_proxy_address_example" translatable="false">http://192.168.0.1:8080</string>
 
     <!-- Toast after entering invalid http proxy address -->
     <string name="toast_invalid_http_proxy_address">Vstup porušuje syntax proxy \'http://[IP/HOSTNAME]:[PORT]\'</string>
@@ -697,14 +688,12 @@ IGNOROVAŤ PODMIENKY SPUSTENIA</string>
     <!-- Menu item linking support forum -->
     <string name="syncthing_forum_title">Fórum Syncthing</string>
     <string name="syncthing_forum_summary">Prejsť na fórum Syncthing a získať podporu</string>
-    <string name="syncthing_forum_url" translatable="false">https://forum.syncthing.net/</string>
 
     <!-- Menu item for pizza -->
 
     <!-- Menu item linking privacy policy -->
     <string name="privacy_title">Zásady ochrany osobných údajov</string>
     <string name="privacy_summary">Otvoriť zásady ochrany osobných údajov Noxfold-Sync, ktoré pokrývajú používanie (ak existuje) osobných údajov, napr. polohy.</string>
-    <string name="privacy_policy_url" translatable="false">https://syncthing.net/android-privacy-policy</string>
 
     <!-- Settings item that opens issue tracker -->
     <string name="report_issue_title">Nahlásiť problém</string>
@@ -713,10 +702,8 @@ IGNOROVAŤ PODMIENKY SPUSTENIA</string>
     <string name="open_issue_tracker_summary">Otvoriť sledovač problémov Noxfold-Sync na adrese %1$s</string>
 
     <!-- URL of the issue tracker -->
-    <string name="issue_tracker_url" translatable="false">https://github.com/100pangci/syncthing-android/issues</string>
 
     <!-- URL of the GitHub wiki -->
-    <string name="wiki_url" translatable="false">https://github.com/100pangci/syncthing-android/tree/main/wiki</string>
 
     <!-- URL of the Syncthing project homepage -->
 
@@ -798,7 +785,6 @@ IGNOROVAŤ PODMIENKY SPUSTENIA</string>
     <string name="save_title">Uložiť</string>
 
     <!-- Title of the "cancel" button -->
-    <string name="cancel_title">Zrušiť</string>
 
     <!-- Title of the "save" button -->
 

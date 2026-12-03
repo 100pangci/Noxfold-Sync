@@ -7,13 +7,25 @@ plugins {
     alias(libs.plugins.jetbrains.kotlin.serialization)
 }
 
+val localProperties = Properties().apply {
+    val localFile = rootProject.file("local.properties")
+    if (localFile.exists()) {
+        localFile.inputStream().use { load(it) }
+    }
+}
+
+fun signingValue(key: String): String? =
+    localProperties.getProperty(key) ?: System.getenv(key)
+
 dependencies {
     implementation(libs.aboutlibraries.compose.m3)
     implementation(libs.aboutlibraries.core)
-    implementation(libs.accompanist.permissions)
     implementation(libs.activity.compose)
     implementation(libs.activity.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel)
+    implementation(libs.androidx.lifecycle.viewmodel.savedstate)
+    implementation(libs.androidx.webkit)
     implementation(libs.androidx.window)
     implementation(libs.compose.material3)
     implementation(libs.compose.material3.adaptive.navigation3)
@@ -42,7 +54,7 @@ dependencies {
     testImplementation(libs.mockito.kotlin)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.androidx.test.junit)
-    testImplementation("androidx.test:monitor:1.8.0")
+    testImplementation(libs.androidx.test.monitor)
 
     debugImplementation(libs.compose.ui.test.manifest)
 }
@@ -78,38 +90,20 @@ android {
 
     signingConfigs {
         create("release") {
-            val localProps = Properties()
-            val localFile = rootProject.file("local.properties")
-            if (localFile.exists()) {
-                localFile.inputStream().use { localProps.load(it) }
-            }
-
-            fun propOrEnv(key: String): String? =
-                localProps.getProperty(key) ?: System.getenv(key)
-
-            storeFile = propOrEnv("SYNCTHING_RELEASE_STORE_FILE")?.let(::file)
-            storePassword = propOrEnv("SIGNING_PASSWORD")
-            keyAlias = propOrEnv("SYNCTHING_RELEASE_KEY_ALIAS")
+            storeFile = signingValue("SYNCTHING_RELEASE_STORE_FILE")?.let(::file)
+            storePassword = signingValue("SIGNING_PASSWORD")
+            keyAlias = signingValue("SYNCTHING_RELEASE_KEY_ALIAS")
             keyPassword = storePassword
         }
         // Optional local signing for debug builds so the APK can be installed directly.
         // Configure in local.properties (gitignored) or via environment variables; when unset,
         // debug APKs stay unsigned and CI signs them with the shared debug keystore.
         create("localDebug") {
-            val localProps = Properties()
-            val localFile = rootProject.file("local.properties")
-            if (localFile.exists()) {
-                localFile.inputStream().use { localProps.load(it) }
-            }
-
-            fun propOrEnv(key: String): String? =
-                localProps.getProperty(key) ?: System.getenv(key)
-
-            storeFile = propOrEnv("SYNCTHING_DEBUG_STORE_FILE")?.let(::file)
-            storePassword = propOrEnv("SYNCTHING_DEBUG_STORE_PASSWORD")
-            keyAlias = propOrEnv("SYNCTHING_DEBUG_KEY_ALIAS")
-            keyPassword = propOrEnv("SYNCTHING_DEBUG_KEY_PASSWORD")
-                ?: propOrEnv("SYNCTHING_DEBUG_STORE_PASSWORD")
+            storeFile = signingValue("SYNCTHING_DEBUG_STORE_FILE")?.let(::file)
+            storePassword = signingValue("SYNCTHING_DEBUG_STORE_PASSWORD")
+            keyAlias = signingValue("SYNCTHING_DEBUG_KEY_ALIAS")
+            keyPassword = signingValue("SYNCTHING_DEBUG_KEY_PASSWORD")
+                ?: signingValue("SYNCTHING_DEBUG_STORE_PASSWORD")
         }
     }
 
@@ -182,7 +176,6 @@ android {
 
     lint {
         abortOnError = true
-        targetSdk = libs.versions.target.sdk.get().toInt()
     }
 
     dependenciesInfo {

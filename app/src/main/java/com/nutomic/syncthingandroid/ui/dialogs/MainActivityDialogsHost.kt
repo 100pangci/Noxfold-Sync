@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.nutomic.syncthingandroid.R
 import com.nutomic.syncthingandroid.service.SyncthingService
 import com.nutomic.syncthingandroid.ui.LocalServiceState
@@ -75,7 +76,7 @@ fun MainActivityDialogsHost() {
             confirmButton = {
                 TextButton(onClick = {
                     resultBus.restartRequested.value = false
-                    context.startService(
+                    ContextCompat.startForegroundService(context,
                         Intent(context, SyncthingService::class.java)
                             .setAction(SyncthingService.ACTION_RESTART)
                     )

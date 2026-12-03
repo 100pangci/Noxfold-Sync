@@ -145,7 +145,6 @@
 
     <!-- Suggest File Manager App Dialog -->
     <string name="suggest_file_manager_app_dialog_title">Aplikasi pengelola berkas yang cocok tidak ditemukan</string>
-    <string name="suggest_file_manager_app_dialog_text">Kami rekomendasikan Anda untuk menginstal aplikasi pengelola berkas bersumber terbuka, yaitu \'Material Files\'. Anda ingin membuka laman Play Store?</string>
 
     <!-- DeviceListFragment -->
 
@@ -413,17 +412,12 @@
     <!-- WebViewActivity -->
 
     <!-- Dialog title displayed when an invalid ssl certificate was found -->
-    <string name="security_notice">Pemberitahuan Keamanan</string>
 
     <!-- Dialog message if an invalid ssl certificate was detected -->
-    <string name="ssl_cert_invalid_text">Situs web di %1$s tampaknya memiliki sertifikat yang tidak valid untuk enkripsi SSL. Lanjutkan?</string>
 
     <!-- Text for WebViewActivity loading page -->
-    <string name="web_page_loading">Memuat halaman web:
-\n%1$s …</string>
 
     <!-- Text for WebViewActivity openBrowser action button -->
-    <string name="open_in_browser">Buka di peramban</string>
 
     <!-- SettingsFragment -->
 
@@ -443,7 +437,6 @@
     <string name="preference_app_theme_follow_system">Ikuti sistem</string>
     <string name="preference_app_theme_follow_light">Terang</string>
     <string name="preference_app_theme_follow_dark">Gelap</string>
-    <string name="preference_app_theme_amoled" translatable="false">AMOLED</string>
 
     <string name="category_behaviour">Perilaku</string>
     <string name="category_syncthing_options">Opsi Syncthing</string>
@@ -616,13 +609,11 @@
     <string name="folder_picker_root_browse">Telusuri dengan root</string>
 
     <string name="socks_proxy_address_title">Proksi SOCKS5</string>
-    <string name="socks_proxy_address_example" translatable="false">socks5://192.168.0.1:1080</string>
 
     <!-- Toast after entering invalid socks proxy address -->
     <string name="toast_invalid_socks_proxy_address">Masukan melanggar sintaks proksi \'socks5://[IP/HOSTNAME]:[PORT]\'</string>
 
     <string name="http_proxy_address_title">Proksi HTTP(S)</string>
-    <string name="http_proxy_address_example" translatable="false">http://192.168.0.1:8080</string>
 
     <!-- Toast after entering invalid http proxy address -->
     <string name="toast_invalid_http_proxy_address">Masukan melanggar sintaks proksi \'http://[IP/HOSTNAME]:[PORT]\'</string>
@@ -696,14 +687,12 @@
     <!-- Menu item linking support forum -->
     <string name="syncthing_forum_title">Forum Syncthing</string>
     <string name="syncthing_forum_summary">Buka Forum Syncthing dan dapatkan dukungan</string>
-    <string name="syncthing_forum_url" translatable="false">https://forum.syncthing.net/</string>
 
     <!-- Menu item for pizza -->
 
     <!-- Menu item linking privacy policy -->
     <string name="privacy_title">Kebijakan Privasi</string>
     <string name="privacy_summary">Buka kebijakan privasi Noxfold-Sync, yang mencakup penggunaan (jika ada) data pribadi, mis. lokasi.</string>
-    <string name="privacy_policy_url" translatable="false">https://syncthing.net/android-privacy-policy</string>
 
     <!-- Settings item that opens issue tracker -->
     <string name="report_issue_title">Laporkan Masalah</string>
@@ -712,10 +701,8 @@
     <string name="open_issue_tracker_summary">Buka pelacak masalah Noxfold-Sync di %1$s</string>
 
     <!-- URL of the issue tracker -->
-    <string name="issue_tracker_url" translatable="false">https://github.com/100pangci/syncthing-android/issues</string>
 
     <!-- URL of the GitHub wiki -->
-    <string name="wiki_url" translatable="false">https://github.com/100pangci/syncthing-android/tree/main/wiki</string>
 
     <!-- URL of the Syncthing project homepage -->
 
@@ -797,7 +784,6 @@
     <string name="save_title">Simpan</string>
 
     <!-- Title of the "cancel" button -->
-    <string name="cancel_title">Batalkan</string>
 
     <!-- Title of the "save" button -->
 

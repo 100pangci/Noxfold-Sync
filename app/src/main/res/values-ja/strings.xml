@@ -145,7 +145,6 @@
 
     <!-- Suggest File Manager App Dialog -->
     <string name="suggest_file_manager_app_dialog_title">互換性のあるファイルマネージャーが見つかりません</string>
-    <string name="suggest_file_manager_app_dialog_text">オープンソースのファイルマネージャーアプリ「Material Files」のインストールをお勧めします。アプリストアのページを開きますか？</string>
 
     <!-- DeviceListFragment -->
 
@@ -411,16 +410,12 @@
     <!-- WebViewActivity -->
 
     <!-- Dialog title displayed when an invalid ssl certificate was found -->
-    <string name="security_notice">セキュリティに関するお知らせ</string>
 
     <!-- Dialog message if an invalid ssl certificate was detected -->
-    <string name="ssl_cert_invalid_text">%1$s の Web サイトに SSL 暗号化用の無効な証明書があるようです。続行しますか?</string>
 
     <!-- Text for WebViewActivity loading page -->
-    <string name="web_page_loading">ウェブページの読み込み中 \n%1$s …</string>
 
     <!-- Text for WebViewActivity openBrowser action button -->
-    <string name="open_in_browser">ブラウザで開く</string>
 
     <!-- SettingsFragment -->
 
@@ -440,7 +435,6 @@
     <string name="preference_app_theme_follow_system">システムに従う</string>
     <string name="preference_app_theme_follow_light">ライト</string>
     <string name="preference_app_theme_follow_dark">ダーク</string>
-    <string name="preference_app_theme_amoled" translatable="false">AMOLED</string>
 
     <string name="category_behaviour">動作</string>
     <string name="category_syncthing_options">同期オプション</string>
@@ -613,13 +607,11 @@
     <string name="folder_picker_root_browse">root でブラウズ</string>
 
     <string name="socks_proxy_address_title">SOCKS5 プロキシ</string>
-    <string name="socks_proxy_address_example" translatable="false">socks5://192.168.0.1:1080</string>
 
     <!-- Toast after entering invalid socks proxy address -->
     <string name="toast_invalid_socks_proxy_address">入力がプロキシ構文 \'socks5://[IP/HOSTNAME]:[PORT]\' に違反しています</string>
 
     <string name="http_proxy_address_title">HTTP(S) プロキシ</string>
-    <string name="http_proxy_address_example" translatable="false">http://192.168.0.1:8080</string>
 
     <!-- Toast after entering invalid http proxy address -->
     <string name="toast_invalid_http_proxy_address">入力がプロキシ構文 \'http://[IP/HOSTNAME]:[PORT]\' に違反しています</string>
@@ -693,14 +685,12 @@
     <!-- Menu item linking support forum -->
     <string name="syncthing_forum_title">Syncthing フォーラム</string>
     <string name="syncthing_forum_summary">Syncthing フォーラムにアクセスしてサポートを受ける</string>
-    <string name="syncthing_forum_url" translatable="false">https://forum.syncthing.net/</string>
 
     <!-- Menu item for pizza -->
 
     <!-- Menu item linking privacy policy -->
     <string name="privacy_title">プライバシーポリシー</string>
     <string name="privacy_summary">Noxfold-Sync のプライバシーポリシーを開きます。個人データ（例：位置情報）の使用（ある場合）について説明しています。</string>
-    <string name="privacy_policy_url" translatable="false">https://syncthing.net/android-privacy-policy</string>
 
     <!-- Settings item that opens issue tracker -->
     <string name="report_issue_title">問題を報告</string>
@@ -709,10 +699,8 @@
     <string name="open_issue_tracker_summary">%1$s で Noxfold-Sync のイシュートラッカーを開く</string>
 
     <!-- URL of the issue tracker -->
-    <string name="issue_tracker_url" translatable="false">https://github.com/100pangci/syncthing-android/issues</string>
 
     <!-- URL of the GitHub wiki -->
-    <string name="wiki_url" translatable="false">https://github.com/100pangci/syncthing-android/tree/main/wiki</string>
 
     <!-- URL of the Syncthing project homepage -->
 
@@ -794,7 +782,6 @@
     <string name="save_title">保存</string>
 
     <!-- Title of the "cancel" button -->
-    <string name="cancel_title">キャンセル</string>
 
     <!-- Title of the "save" button -->
 

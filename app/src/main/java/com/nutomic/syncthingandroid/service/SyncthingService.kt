@@ -62,6 +62,15 @@ class SyncthingService : Service() {
 
     companion object {
         /**
+         * True while a [SyncthingService] instance exists, i.e. between onCreate and
+         * onDestroy. Quick settings tiles run in this process and use it to decide
+         * whether the app is running.
+         */
+        @Volatile
+        var isRunning: Boolean = false
+            private set
+
+        /**
          * Delay before retrying a deferred shutdown or re-applying certificate changes.
          */
         private const val SHUTDOWN_RETRY_DELAY_MS = 1000L
@@ -289,6 +298,7 @@ class SyncthingService : Service() {
      */
     override fun onCreate() {
         super.onCreate()
+        isRunning = true
         val app = application as SyncthingApp
         notificationHandler = app.notificationHandler
         preferences = app.preferences
@@ -328,7 +338,10 @@ class SyncthingService : Service() {
         Log.d(TAG, "onStartCommand")
         if (!storagePermissionGranted) {
             Log.e(TAG, "User revoked storage permission. Stopping service.")
-            notificationHandler.showStoragePermissionRevokedNotification()
+            // The service may have been started with startForegroundService(); the notification
+            // helper starts it in the foreground before it stops, otherwise the system treats
+            // the immediate stop as a foreground-service crash.
+            notificationHandler.showStoragePermissionRevokedNotification(this)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -866,6 +879,7 @@ class SyncthingService : Service() {
      */
     override fun onDestroy() {
         Log.d(TAG, "onDestroy")
+        isRunning = false
         preferences.unregisterOnSharedPreferenceChangeListener(syncthingCameraPrefListener)
         val safBridge = (application as SyncthingApp).safBridge
         safBridge.onForwardedDirChanged = null

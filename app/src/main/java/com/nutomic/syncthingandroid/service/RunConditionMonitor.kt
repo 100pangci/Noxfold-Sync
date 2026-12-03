@@ -11,7 +11,6 @@ import android.content.res.Resources
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
-import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
@@ -21,6 +20,8 @@ import android.util.Log
 import com.nutomic.syncthingandroid.R
 import com.nutomic.syncthingandroid.SyncthingApp
 import com.nutomic.syncthingandroid.util.JobUtils
+import com.nutomic.syncthingandroid.util.getCurrentWifiInfo
+import com.nutomic.syncthingandroid.util.logVerbose
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -813,7 +814,7 @@ class RunConditionMonitor(
 
     /**
      * Returns the capabilities of the current default network, or null if the
-     * device is offline (e.g. flight mode). Never called on API 23.
+     * device is offline (e.g. flight mode).
      */
     private fun getActiveNetworkCapabilities(): NetworkCapabilities? {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -904,11 +905,8 @@ class RunConditionMonitor(
             hasActiveNetworkTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
     }
 
-    @Suppress("DEPRECATION")
     private fun isWifiConnectionWhitelisted(whitelistedSsids: Set<String>): Boolean {
-        val wifiManager = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-            ?: return false
-        val wifiInfo = wifiManager.connectionInfo
+        val wifiInfo = getCurrentWifiInfo(context)
         if (wifiInfo == null) {
             // May be null, if wifi has been turned off in the meantime.
             Log.d(TAG, "isWifiConnectionWhitelisted: SSID unknown due to wifiInfo == null")
@@ -931,9 +929,5 @@ class RunConditionMonitor(
         }
     }
 
-    private fun logV(logMessage: String) {
-        if (verboseLog) {
-            Log.v(TAG, logMessage)
-        }
-    }
+    private fun logV(logMessage: String) = logVerbose(TAG, verboseLog, logMessage)
 }

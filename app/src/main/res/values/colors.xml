@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Matches the background of the Material 3 light color scheme used until the first frame. -->
+    <color name="window_background">#FFFFFBFE</color>
+</resources>

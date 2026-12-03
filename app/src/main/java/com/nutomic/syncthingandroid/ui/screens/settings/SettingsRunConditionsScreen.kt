@@ -3,10 +3,13 @@ package com.nutomic.syncthingandroid.ui.screens.settings
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,18 +41,17 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation3.runtime.EntryProviderScope
-import com.google.accompanist.permissions.ExperimentalPermissionsApi
-import com.google.accompanist.permissions.PermissionStatus
-import com.google.accompanist.permissions.rememberPermissionState
 import com.nutomic.syncthingandroid.ui.LocalSyncthingService
 import com.nutomic.syncthingandroid.R
 import com.nutomic.syncthingandroid.service.Constants
 import com.nutomic.syncthingandroid.service.SyncthingService
+import com.nutomic.syncthingandroid.util.getCurrentWifiInfo
 import me.zhanghai.compose.preference.ListPreference
 import me.zhanghai.compose.preference.Preference
 import me.zhanghai.compose.preference.PreferenceCategory
@@ -310,13 +312,13 @@ fun SettingsRunConditionsScreen() {
     }
 }
 
-@OptIn(ExperimentalPermissionsApi::class)
 @Composable
 private fun WifiSsidPreference(
     enabled: Boolean,
     setPendingEvaluation: () -> Unit,
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val locationManager = context.applicationContext.getSystemService(Context.LOCATION_SERVICE) as LocationManager
 
     var specifiedSsids by rememberPreferenceState(Constants.PREF_WIFI_SSID_WHITELIST, setOf<String>())
@@ -330,7 +332,15 @@ private fun WifiSsidPreference(
         Manifest.permission.ACCESS_COARSE_LOCATION
     }
 
-    val permissionState = rememberPermissionState(permission) { isGranted ->
+    var isPermissionGranted by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        isPermissionGranted = isGranted
         if (!isGranted) {
             Toast.makeText(
                 context,
@@ -340,11 +350,22 @@ private fun WifiSsidPreference(
         } else {
             val intent = Intent(context, SyncthingService::class.java)
                 .setAction(SyncthingService.ACTION_REFRESH_NETWORK_INFO)
-            context.startService(intent)
+            ContextCompat.startForegroundService(context, intent)
         }
     }
 
-    val isPermissionGranted = permissionState.status == PermissionStatus.Granted
+    // The user may grant or revoke the permission from system settings while we are paused.
+    DisposableEffect(lifecycleOwner, permission) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                isPermissionGranted = ContextCompat.checkSelfPermission(context, permission) ==
+                    PackageManager.PERMISSION_GRANTED
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     val isLocationEnabled = LocationManagerCompat.isLocationEnabled(locationManager)
 
     LaunchedEffect(isPermissionGranted) {
@@ -377,7 +398,7 @@ private fun WifiSsidPreference(
             if (isPermissionGranted && isLocationEnabled) {
                 showSelectionAlert = true
             } else if (!isPermissionGranted) {
-                permissionState.launchPermissionRequest()
+                permissionLauncher.launch(permission)
             } else if (knownSsids.isEmpty()) {
                 Toast.makeText(
                     context,
@@ -451,10 +472,8 @@ private fun WifiSsidPreference(
     }
 }
 
-@Suppress("DEPRECATION")
 private fun getCurrentWifiSsid(context: Context): String? {
-    val wifiManager = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-    val ssid = wifiManager.connectionInfo?.ssid
+    val ssid = getCurrentWifiInfo(context)?.ssid
 
     return if (ssid.isNullOrBlank() || ssid == WifiManager.UNKNOWN_SSID)
         null

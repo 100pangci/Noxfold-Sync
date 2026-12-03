@@ -14,6 +14,7 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // Required for libsu, which is published via JitPack.
         maven { url = uri("https://jitpack.io") }
     }
 }

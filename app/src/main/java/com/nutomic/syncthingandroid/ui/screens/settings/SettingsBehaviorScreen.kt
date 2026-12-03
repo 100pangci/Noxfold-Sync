@@ -13,6 +13,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.navigation3.runtime.EntryProviderScope
+import androidx.core.content.ContextCompat
 import com.nutomic.syncthingandroid.R
 import com.nutomic.syncthingandroid.service.Constants
 import com.nutomic.syncthingandroid.service.SyncthingService
@@ -127,7 +128,7 @@ private fun RootModePreference() {
                             // our chown, voiding it. The restart flow hands storage back
                             // AFTER the core has fully exited (launchStartupTask's root
                             // preflight / the non-root launch path).
-                            context.startService(
+                            ContextCompat.startForegroundService(context,
                                 Intent(context, SyncthingService::class.java)
                                     .setAction(SyncthingService.ACTION_RESTART)
                             )

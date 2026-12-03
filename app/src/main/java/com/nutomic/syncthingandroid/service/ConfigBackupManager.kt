@@ -6,6 +6,7 @@ import android.util.Log
 
 import com.nutomic.syncthingandroid.service.SyncthingService.State
 import com.nutomic.syncthingandroid.util.ConfigXml
+import com.nutomic.syncthingandroid.util.logVerbose
 
 import java.io.File
 import java.io.FileInputStream
@@ -442,11 +443,7 @@ class ConfigBackupManager(private val service: SyncthingService,
         return editor.commit()
     }
 
-    private fun logV(logMessage: String) {
-        if (enableVerboseLog) {
-            Log.v(TAG, logMessage)
-        }
-    }
+    private fun logV(logMessage: String) = logVerbose(TAG, enableVerboseLog, logMessage)
 
     companion object {
         private const val TAG = "ConfigBackupManager"
