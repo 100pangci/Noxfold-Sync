@@ -58,9 +58,8 @@ class ConfigBackupManager(private val service: SyncthingService,
                             ObjectOutputStream(fileOutputStream).use { objectOutputStream ->
                                 objectOutputStream.writeObject(preferences.all)
                                 objectOutputStream.flush()
+                                fileOutputStream.fd.sync()
                             }
-                            fileOutputStream.flush()
-                            fileOutputStream.fd.sync()
                         }
 
                         val includePaths = listOf(
