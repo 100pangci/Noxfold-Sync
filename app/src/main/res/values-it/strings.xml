@@ -1053,4 +1053,6 @@
 
     <string name="saf_bridge_reauthorize_card">Autorizzazione richiesta — tocca per concedere l\'accesso</string>
 
+    <string name="hide_from_recents_title">Nascondi dalle app recenti</string>
+    <string name="hide_from_recents_summary">Nasconde l’app dall’elenco delle attività recenti mentre la sincronizzazione in background continua. Puoi aprirla dal launcher o dalla notifica.</string>
 </resources>

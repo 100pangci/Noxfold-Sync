@@ -1053,4 +1053,6 @@
 
     <string name="saf_bridge_reauthorize_card">Wymagana autoryzacja — dotknij, aby przyznać dostęp</string>
 
+    <string name="hide_from_recents_title">Ukryj w ostatnich aplikacjach</string>
+    <string name="hide_from_recents_summary">Ukrywa aplikację na liście ostatnich zadań, nie przerywając synchronizacji w tle. Można ją otworzyć za pomocą programu uruchamiającego lub powiadomienia.</string>
 </resources>

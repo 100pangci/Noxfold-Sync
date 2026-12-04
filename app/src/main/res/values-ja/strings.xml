@@ -1055,4 +1055,6 @@
 
     <string name="saf_bridge_reauthorize_card">認証が必要です — タップしてアクセスを許可</string>
 
+    <string name="hide_from_recents_title">最近使ったアプリから非表示</string>
+    <string name="hide_from_recents_summary">最近使ったアプリの一覧からアプリを非表示にしても、バックグラウンドでの同期は継続します。ランチャーのアイコンまたは通知から開くことができます。</string>
 </resources>

@@ -1053,4 +1053,6 @@
 
     <string name="saf_bridge_reauthorize_card">Требуется авторизация — нажмите, чтобы предоставить доступ</string>
 
+    <string name="hide_from_recents_title">Скрывать из списка недавних приложений</string>
+    <string name="hide_from_recents_summary">Скрывает приложение из списка недавних задач, не прерывая фоновую синхронизацию. Его можно открыть с рабочего стола или из уведомления.</string>
 </resources>

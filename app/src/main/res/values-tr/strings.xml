@@ -1053,4 +1053,6 @@
 
     <string name="saf_bridge_reauthorize_card">Yetkilendirme gerekli — erişim vermek için dokunun</string>
 
+    <string name="hide_from_recents_title">Son uygulamalardan gizle</string>
+    <string name="hide_from_recents_summary">Arka planda eşitleme devam ederken uygulamayı son görevler listesinden gizler. Uygulamayı başlatıcıdan veya bildirimden açabilirsiniz.</string>
 </resources>

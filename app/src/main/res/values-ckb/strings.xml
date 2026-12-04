@@ -1065,4 +1065,6 @@
 
     <string name="saf_bridge_reauthorize_card">ڕێپێدان پێویستە — کرتە بکە بۆ ڕێگەدان</string>
 
+    <string name="hide_from_recents_title">شاردنەوە لە ئەپەکانی ئەم دواییە</string>
+    <string name="hide_from_recents_summary">ئەپەکە لە لیستی ئەرکەکانی ئەم دواییە بشارەوە، لە کاتێکدا هاوکاتکردن لە پاشبنەما بەردەوامە. دەتوانیت لە دەستپێکەری ئەپەکان یان ئاگادارکردنەوەکە بیکەیتەوە.</string>
 </resources>

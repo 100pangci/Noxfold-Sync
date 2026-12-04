@@ -1058,4 +1058,6 @@
 
     <string name="saf_bridge_reauthorize_card">Diperlukan otorisasi — ketuk untuk memberikan akses</string>
 
+    <string name="hide_from_recents_title">Sembunyikan dari aplikasi terbaru</string>
+    <string name="hide_from_recents_summary">Sembunyikan aplikasi dari daftar tugas terbaru sementara sinkronisasi di latar belakang tetap berjalan. Buka aplikasi dari peluncur atau notifikasi.</string>
 </resources>

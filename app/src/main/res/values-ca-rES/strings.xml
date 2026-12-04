@@ -1053,4 +1053,6 @@
 
     <string name="saf_bridge_reauthorize_card">Cal autorització — toca per concedir accés</string>
 
+    <string name="hide_from_recents_title">Amaga a les aplicacions recents</string>
+    <string name="hide_from_recents_summary">Amaga l’aplicació de la llista de tasques recents mentre la sincronització en segon pla continua. Pots obrir-la des del llançador o la notificació.</string>
 </resources>
