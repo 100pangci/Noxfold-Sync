@@ -78,6 +78,7 @@
         android:installLocation="internalOnly"
         android:name=".SyncthingApp"
         android:requestLegacyExternalStorage="true"
+        android:requestRawExternalStorageAccess="true"
         android:preserveLegacyExternalStorage="true"
         android:hasFragileUserData="true"
         android:networkSecurityConfig="@xml/network_security_config"

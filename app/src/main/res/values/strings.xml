@@ -1092,4 +1092,10 @@
     <string name="cert_check_trust">Trusted by this device</string>
     <string name="cert_check_validity">Validity period</string>
     <string name="cert_check_key">Private key</string>
+    <string name="hide_from_recents_title">Hide from recent apps</string>
+    <string name="hide_from_recents_summary">Hide the app from recent tasks while background syncing continues. Open it from the launcher or notification.</string>
+    <plurals name="folder_local_status">
+        <item quantity="one">Local: %1$d file · %2$s</item>
+        <item quantity="other">Local: %1$d files · %2$s</item>
+    </plurals>
 </resources>

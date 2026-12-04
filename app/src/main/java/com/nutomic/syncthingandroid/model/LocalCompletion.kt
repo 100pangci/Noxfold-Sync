@@ -30,6 +30,37 @@ class LocalCompletion(enableVerboseLog: Boolean) {
      * Object that must be locked upon accessing folderMap.
      */
     private val folderMapLock = Any()
+    private val conflictPaths = mutableMapOf<String, String?>()
+    private val conflictScans = mutableMapOf<String, ConflictScan>()
+    private val checkedSequences = mutableMapOf<String, Long>()
+    internal class ConflictScan(val folderId: String, val path: String, val sequence: Long)
+
+    /** Reserve a single in-flight scan per folder. Unknown sequence (0) is never cached. */
+    internal fun beginConflictScan(folderId: String, path: String, sequence: Long): ConflictScan? =
+        synchronized(folderMapLock) {
+            // A stale REST completion must not resurrect a removed/reconfigured folder.
+            if (!folderMap.containsKey(folderId) || conflictPaths[folderId] != path) {
+                return@synchronized null
+            }
+            if (conflictScans.containsKey(folderId) ||
+                (sequence != 0L && checkedSequences[folderId] == sequence)) return@synchronized null
+            ConflictScan(folderId, path, sequence).also { conflictScans[folderId] = it }
+        }
+
+    /** Publish only a successful scan for the still-current folder generation. */
+    internal fun finishConflictScan(scan: ConflictScan, files: Array<String>?) {
+        synchronized(folderMapLock) {
+            if (conflictScans[scan.folderId] !== scan) return
+            conflictScans.remove(scan.folderId)
+            val entry = folderMap[scan.folderId] ?: return
+            if (files == null || conflictPaths[scan.folderId] != scan.path ||
+                entry.folderStatus.sequence != scan.sequence) return
+            checkedSequences[scan.folderId] = scan.sequence
+            folderMap[scan.folderId] = entry.copy(
+                cachedFolderStatus = entry.cachedFolderStatus.copy(discoveredConflictFiles = files.copyOf())
+            )
+        }
+    }
 
     private val ENABLE_VERBOSE_LOG = enableVerboseLog
 
@@ -46,10 +77,22 @@ class LocalCompletion(enableVerboseLog: Boolean) {
             for (folderId in removedFolders) {
                 logV("updateFromConfig: Remove folder '$folderId' from cache model")
                 folderMap.remove(folderId)
+                conflictPaths.remove(folderId)
+                conflictScans.remove(folderId)
+                checkedSequences.remove(folderId)
             }
 
             // Handle folders that were added to the config.
             for (folder in newFolders) {
+                if (conflictPaths.containsKey(folder.id) && conflictPaths[folder.id] != folder.path) {
+                    conflictScans.remove(folder.id)
+                    checkedSequences.remove(folder.id)
+                    folderMap[folder.id]?.let { entry ->
+                        folderMap[folder.id] = entry.copy(cachedFolderStatus =
+                            entry.cachedFolderStatus.copy(discoveredConflictFiles = emptyArray()))
+                    }
+                }
+                conflictPaths[folder.id] = folder.path
                 if (!folderMap.containsKey(folder.id)) {
                     logV("updateFromConfig: Add folder '${folder.id}' to cache model.")
                     folderMap[folder.id] = FolderStatusEntry(FolderStatus(), CachedFolderStatus())

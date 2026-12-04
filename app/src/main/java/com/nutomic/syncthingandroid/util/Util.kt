@@ -528,18 +528,14 @@ object Util {
     /**
      * Called by RestApi/setRemoteCompletionInfo after folder completed.
      */
-    fun getSyncConflictFiles(absPath: String): Array<String> {
+    fun getSyncConflictFilesChecked(absPath: String): Array<String>? {
         val cmdBuilder = StringBuilder()
-        cmdBuilder.append("cd ").append(shellQuote("$absPath/")).append(";")
-        // Unescaped:
-        //  find -type f -name "*\.sync-conflict-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]-[a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9]*" -not -path "\.\/\.stversions\/*" -print | sed "s~\.\/~~"
-        cmdBuilder.append("find -type f -name \"*\\.sync-conflict-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]-[a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9]*\" -not -path \"\\.\\/\\" + Constants.FOLDER_NAME_STVERSIONS + "\\/*\" -print | sed \"s~\\\\.\\/~~\"")
-        val command = cmdBuilder.toString()
-        val output = runShellCommandGetOutput(command)
-        if (output.isEmpty()) {
-            return arrayOf()
-        }
-        return output.split("\n".toRegex()).toTypedArray()
+        cmdBuilder.append("cd ").append(shellQuote("$absPath/")).append(" && ")
+        cmdBuilder.append("find . -type f -name '*.sync-conflict-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]-[a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9]*' -not -path './" + Constants.FOLDER_NAME_STVERSIONS + "/*' -print 2>/dev/null")
+        val output = StringBuilder()
+        if (runShellCommandInternal("getSyncConflictFiles", cmdBuilder.toString(), output) != 0) return null
+        return output.lineSequence().filter { it.isNotEmpty() }
+            .map { it.removePrefix("./") }.toList().toTypedArray()
     }
 
     /**

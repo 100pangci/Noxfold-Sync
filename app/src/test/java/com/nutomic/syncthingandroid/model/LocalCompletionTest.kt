@@ -137,4 +137,45 @@ class LocalCompletionTest {
         assertEquals(1, cached.discoveredConflictFiles.size)
         assertEquals("a.conflict", cached.discoveredConflictFiles[0])
     }
+
+    @Test
+    fun conflictScanCachesOnlySuccessfulCurrentSequenceAndDeduplicates() {
+        val model = LocalCompletion(false)
+        val folder = Folder().apply { id = "a"; path = "/sync/a" }
+        model.updateFromConfig(listOf(folder))
+        model.setFolderStatus("a", FolderStatus(sequence = 7))
+        val first = requireNotNull(model.beginConflictScan("a", "/sync/a", 7))
+        assertEquals(null, model.beginConflictScan("a", "/sync/a", 7))
+        model.finishConflictScan(first, null)
+        val retry = requireNotNull(model.beginConflictScan("a", "/sync/a", 7))
+        model.finishConflictScan(retry, arrayOf("a.sync-conflict"))
+        assertEquals(null, model.beginConflictScan("a", "/sync/a", 7))
+        assertEquals(listOf("a.sync-conflict"), model.getFolderStatus("a").cachedFolderStatus.discoveredConflictFiles.toList())
+        model.setFolderStatus("a", FolderStatus(sequence = 8))
+        val stale = requireNotNull(model.beginConflictScan("a", "/sync/a", 8))
+        model.setFolderStatus("a", FolderStatus(sequence = 9))
+        model.finishConflictScan(stale, arrayOf("stale"))
+        assertEquals(listOf("a.sync-conflict"), model.getFolderStatus("a").cachedFolderStatus.discoveredConflictFiles.toList())
+        val current = requireNotNull(model.beginConflictScan("a", "/sync/a", 9))
+        model.finishConflictScan(current, emptyArray())
+        assertTrue(model.getFolderStatus("a").cachedFolderStatus.discoveredConflictFiles.isEmpty())
+    }
+
+    @Test
+    fun conflictScanInvalidatesOnPathChangeAndRemovalAndDoesNotCacheUnknownSequence() {
+        val model = LocalCompletion(false)
+        val folder = Folder().apply { id = "a"; path = "/old" }
+        model.updateFromConfig(listOf(folder))
+        val old = requireNotNull(model.beginConflictScan("a", "/old", 0))
+        folder.path = "/new"
+        model.updateFromConfig(listOf(folder))
+        assertEquals(null, model.beginConflictScan("a", "/old", 0))
+        model.finishConflictScan(old, arrayOf("stale"))
+        val first = requireNotNull(model.beginConflictScan("a", "/new", 0))
+        model.finishConflictScan(first, emptyArray())
+        val second = requireNotNull(model.beginConflictScan("a", "/new", 0))
+        model.updateFromConfig(emptyList())
+        model.finishConflictScan(second, arrayOf("removed"))
+        assertEquals(null, model.beginConflictScan("a", "/new", 0))
+    }
 }
