@@ -1053,4 +1053,6 @@
 
     <string name="saf_bridge_reauthorize_card">Potrebna je autorizacija — dodirnite za odobravanje pristupa</string>
 
+    <string name="hide_from_recents_title">Сакриј из недавних апликација</string>
+    <string name="hide_from_recents_summary">Сакрива апликацију са листе недавних задатака док се синхронизација наставља у позадини. Можете је отворити из покретача апликација или обавештења.</string>
 </resources>

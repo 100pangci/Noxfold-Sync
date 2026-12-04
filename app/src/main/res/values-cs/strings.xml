@@ -1053,4 +1053,6 @@
 
     <string name="saf_bridge_reauthorize_card">Vyžaduje se autorizace — klepnutím udělíte přístup</string>
 
+    <string name="hide_from_recents_title">Skrýt z nedávných aplikací</string>
+    <string name="hide_from_recents_summary">Skryje aplikaci ze seznamu nedávných úloh, zatímco synchronizace na pozadí pokračuje. Otevřít ji můžete ze spouštěče nebo z oznámení.</string>
 </resources>

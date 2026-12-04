@@ -1053,4 +1053,6 @@
 
     <string name="saf_bridge_reauthorize_card">Autorização necessária — toque para conceder acesso</string>
 
+    <string name="hide_from_recents_title">Ocultar dos aplicativos recentes</string>
+    <string name="hide_from_recents_summary">Oculta o aplicativo da lista de tarefas recentes enquanto a sincronização em segundo plano continua. Você pode abri-lo pelo iniciador de aplicativos ou pela notificação.</string>
 </resources>

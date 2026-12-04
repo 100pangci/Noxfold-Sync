@@ -1084,4 +1084,6 @@
 
     <string name="saf_bridge_reauthorize_card">Requírese autorización — toque para conceder acceso</string>
 
+    <string name="hide_from_recents_title">Agochar das aplicacións recentes</string>
+    <string name="hide_from_recents_summary">Agocha a aplicación da lista de tarefas recentes mentres continúa a sincronización en segundo plano. Podes abrila desde o iniciador ou a notificación.</string>
 </resources>

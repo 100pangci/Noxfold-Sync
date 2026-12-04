@@ -1058,4 +1058,6 @@ IGNOROVAŤ PODMIENKY SPUSTENIA</string>
 
     <string name="saf_bridge_reauthorize_card">Vyžaduje sa autorizácia — klepnutím udelíte prístup</string>
 
+    <string name="hide_from_recents_title">Skryť z nedávnych aplikácií</string>
+    <string name="hide_from_recents_summary">Skryje aplikáciu zo zoznamu nedávnych úloh, kým synchronizácia na pozadí pokračuje. Otvoriť ju môžete zo spúšťača aplikácií alebo z upozornenia.</string>
 </resources>

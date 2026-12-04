@@ -1053,4 +1053,6 @@
 
     <string name="saf_bridge_reauthorize_card">Cần cấp quyền — chạm để cấp quyền truy cập</string>
 
+    <string name="hide_from_recents_title">Ẩn khỏi ứng dụng gần đây</string>
+    <string name="hide_from_recents_summary">Ẩn ứng dụng khỏi danh sách tác vụ gần đây trong khi quá trình đồng bộ hóa nền vẫn tiếp tục. Bạn có thể mở ứng dụng từ trình khởi chạy hoặc thông báo.</string>
 </resources>

@@ -1053,4 +1053,6 @@
 
     <string name="saf_bridge_reauthorize_card">Vajalik on autoriseerimine — puudutage juurdepääsu lubamiseks</string>
 
+    <string name="hide_from_recents_title">Peida hiljutiste rakenduste loendist</string>
+    <string name="hide_from_recents_summary">Peidab rakenduse hiljutiste toimingute loendist, samal ajal kui taustal sünkroonimine jätkub. Rakenduse saab avada käivitajast või teavituse kaudu.</string>
 </resources>

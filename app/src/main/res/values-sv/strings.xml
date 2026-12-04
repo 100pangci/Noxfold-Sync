@@ -1053,4 +1053,6 @@
 
     <string name="saf_bridge_reauthorize_card">Auktorisering krävs — tryck för att bevilja åtkomst</string>
 
+    <string name="hide_from_recents_title">Dölj från senaste appar</string>
+    <string name="hide_from_recents_summary">Dölj appen från listan över senaste uppgifter medan synkroniseringen fortsätter i bakgrunden. Öppna den från appstartaren eller aviseringen.</string>
 </resources>

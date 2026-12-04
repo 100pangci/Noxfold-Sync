@@ -1053,4 +1053,6 @@
 
     <string name="saf_bridge_reauthorize_card">Este necesară autorizarea — atingeți pentru a acorda acces</string>
 
+    <string name="hide_from_recents_title">Ascunde din aplicațiile recente</string>
+    <string name="hide_from_recents_summary">Ascunde aplicația din lista de activități recente, în timp ce sincronizarea în fundal continuă. O puteți deschide din lansator sau din notificare.</string>
 </resources>

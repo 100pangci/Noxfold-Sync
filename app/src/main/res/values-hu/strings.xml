@@ -1053,4 +1053,6 @@
 
     <string name="saf_bridge_reauthorize_card">Engedély szükséges — érintse meg a hozzáférés megadásához</string>
 
+    <string name="hide_from_recents_title">Elrejtés a legutóbbi alkalmazások közül</string>
+    <string name="hide_from_recents_summary">Elrejti az alkalmazást a legutóbbi feladatok listájából, miközben a háttérben folytatódik a szinkronizálás. Az alkalmazásindítóból vagy az értesítésből nyitható meg.</string>
 </resources>

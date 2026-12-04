@@ -1053,4 +1053,6 @@
 
     <string name="saf_bridge_reauthorize_card">Autorisasjon kreves — trykk for å gi tilgang</string>
 
+    <string name="hide_from_recents_title">Skjul fra nylige apper</string>
+    <string name="hide_from_recents_summary">Skjul appen fra listen over nylige oppgaver mens synkroniseringen fortsetter i bakgrunnen. Du kan åpne den fra appstarteren eller varselet.</string>
 </resources>

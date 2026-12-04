@@ -1053,4 +1053,6 @@
 
     <string name="saf_bridge_reauthorize_card">Autorisatie vereist — tik om toegang te verlenen</string>
 
+    <string name="hide_from_recents_title">Verbergen in recente apps</string>
+    <string name="hide_from_recents_summary">Verberg de app uit de lijst met recente taken terwijl de synchronisatie op de achtergrond doorgaat. Open de app via de launcher of de melding.</string>
 </resources>

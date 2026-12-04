@@ -1053,4 +1053,6 @@
 
     <string name="saf_bridge_reauthorize_card">Autorisation requise — touchez pour accorder l\'accès</string>
 
+    <string name="hide_from_recents_title">Masquer des applications récentes</string>
+    <string name="hide_from_recents_summary">Masque l’application de la liste des tâches récentes tout en poursuivant la synchronisation en arrière-plan. Vous pouvez l’ouvrir depuis le lanceur ou la notification.</string>
 </resources>

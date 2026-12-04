@@ -1056,4 +1056,6 @@
 
     <string name="saf_bridge_reauthorize_card">Godkendelse påkrævet — tryk for at give adgang</string>
 
+    <string name="hide_from_recents_title">Skjul fra seneste apps</string>
+    <string name="hide_from_recents_summary">Skjul appen fra listen over seneste opgaver, mens synkroniseringen fortsætter i baggrunden. Åbn den fra appstarteren eller notifikationen.</string>
 </resources>

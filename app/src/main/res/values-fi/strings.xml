@@ -1056,4 +1056,6 @@
 
     <string name="saf_bridge_reauthorize_card">Valtuutus vaaditaan — napauta myöntääksesi pääsyn</string>
 
+    <string name="hide_from_recents_title">Piilota viimeksi käytetyistä sovelluksista</string>
+    <string name="hide_from_recents_summary">Piilota sovellus viimeksi käytettyjen sovellusten luettelosta taustasynkronoinnin jatkuessa. Voit avata sen sovellusvalikosta tai ilmoituksesta.</string>
 </resources>

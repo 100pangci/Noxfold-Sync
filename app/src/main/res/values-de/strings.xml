@@ -1053,4 +1053,6 @@
 
     <string name="saf_bridge_reauthorize_card">Autorisierung erforderlich — tippen, um Zugriff zu gewähren</string>
 
+    <string name="hide_from_recents_title">In der Übersicht zuletzt verwendeter Apps ausblenden</string>
+    <string name="hide_from_recents_summary">Blendet die App in der Übersicht zuletzt verwendeter Apps aus, während die Synchronisierung im Hintergrund weiterläuft. Öffnen lässt sie sich über den Launcher oder die Benachrichtigung.</string>
 </resources>

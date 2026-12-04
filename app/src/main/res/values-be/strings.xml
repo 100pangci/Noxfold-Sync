@@ -1101,4 +1101,6 @@
 
     <string name="saf_bridge_reauthorize_card">Патрабуецца аўтарызацыя — націсніце, каб даць доступ</string>
 
+    <string name="hide_from_recents_title">Схаваць у нядаўніх праграмах</string>
+    <string name="hide_from_recents_summary">Схаваць праграму са спіса нядаўніх задач, не спыняючы фонавую сінхранізацыю. Яе можна адкрыць з галоўнага экрана або праз апавяшчэнне.</string>
 </resources>

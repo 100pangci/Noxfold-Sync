@@ -1053,4 +1053,6 @@
 
     <string name="saf_bridge_reauthorize_card">مطلوب إذن — انقر لمنح الوصول</string>
 
+    <string name="hide_from_recents_title">إخفاء من التطبيقات الأخيرة</string>
+    <string name="hide_from_recents_summary">إخفاء التطبيق من قائمة المهام الأخيرة مع استمرار المزامنة في الخلفية. يمكنك فتحه من مشغّل التطبيقات أو الإشعار.</string>
 </resources>

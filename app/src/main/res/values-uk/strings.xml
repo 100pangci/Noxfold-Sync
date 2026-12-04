@@ -1053,4 +1053,6 @@
 
     <string name="saf_bridge_reauthorize_card">Потрібна авторизація — натисніть, щоб надати доступ</string>
 
+    <string name="hide_from_recents_title">Приховати зі списку нещодавніх програм</string>
+    <string name="hide_from_recents_summary">Приховує програму зі списку нещодавніх завдань, не перериваючи фонову синхронізацію. Її можна відкрити з головного екрана або зі сповіщення.</string>
 </resources>
