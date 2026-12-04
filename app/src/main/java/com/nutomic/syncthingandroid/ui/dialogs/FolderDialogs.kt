@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,11 +90,14 @@ fun VersioningDialog(
 ) {
     data class Params(val keep: String, val cleanoutDays: String, val maxAge: String, val versionsPath: String, val command: String)
 
-    var selectedType by remember { mutableStateOf(initialType.ifEmpty { "none" }) }
-    var keep by remember { mutableStateOf(initialParams["keep"] ?: "5") }
-    var cleanoutDays by remember { mutableStateOf(initialParams["cleanoutDays"] ?: "0") }
+    // rememberSaveable: the dialog stays open across process death (its
+    // visibility flag is saveable too, see FolderEditScreen); plain remember
+    // fields would silently reset the values the user was editing.
+    var selectedType by rememberSaveable { mutableStateOf(initialType.ifEmpty { "none" }) }
+    var keep by rememberSaveable { mutableStateOf(initialParams["keep"] ?: "5") }
+    var cleanoutDays by rememberSaveable { mutableStateOf(initialParams["cleanoutDays"] ?: "0") }
     // maxAge is stored in seconds (Syncthing expects seconds) but displayed in days.
-    var maxAgeDays by remember {
+    var maxAgeDays by rememberSaveable {
         mutableStateOf(
             try {
                 java.util.concurrent.TimeUnit.SECONDS
@@ -103,8 +107,8 @@ fun VersioningDialog(
             }
         )
     }
-    var versionsPath by remember { mutableStateOf(initialParams["versionsPath"] ?: ".stversions") }
-    var command by remember { mutableStateOf(initialParams["command"] ?: "") }
+    var versionsPath by rememberSaveable { mutableStateOf(initialParams["versionsPath"] ?: ".stversions") }
+    var command by rememberSaveable { mutableStateOf(initialParams["command"] ?: "") }
 
     val types = listOf("none", "trashcan", "simple", "staggered", "external")
     val typeLabels = mapOf(

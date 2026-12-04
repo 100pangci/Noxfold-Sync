@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,8 +53,10 @@ fun GroupPickerRow(
     onExpand: (() -> Unit)? = null,
 ) {
     var groupText by remember(currentGroup) { mutableStateOf(currentGroup) }
-    var menuExpanded by remember { mutableStateOf(false) }
-    var showNewGroupDialog by remember { mutableStateOf(false) }
+    // Saveable so the dialog + typed name survive process death, matching the
+    // other editor dialogs (see FolderEditScreen's showVersioningDialog).
+    var menuExpanded by rememberSaveable { mutableStateOf(false) }
+    var showNewGroupDialog by rememberSaveable { mutableStateOf(false) }
 
     fun selectGroup(value: String) {
         groupText = value
@@ -145,7 +148,7 @@ private fun NewGroupNameDialog(
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var name by remember { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("") }
     val trimmed = name.trim()
     AlertDialog(
         onDismissRequest = onDismiss,

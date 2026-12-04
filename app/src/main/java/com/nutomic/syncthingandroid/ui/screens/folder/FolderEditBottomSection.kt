@@ -138,7 +138,7 @@ private fun FolderDevicesCard(
                                     }
                                     holder.deviceStates = holder.deviceStates.map {
                                         if (it.device.deviceID == shareState.device.deviceID)
-                                            it.copy(shared = checked)
+                                            it.copy(shared = checked, touched = true)
                                         else it
                                     }
                                     onMarkDirty()
@@ -184,7 +184,7 @@ private fun FolderDevicesCard(
                                 folder.getDevice(shareState.device.deviceID)?.let { it.encryptionPassword = value }
                                 holder.deviceStates = holder.deviceStates.map {
                                     if (it.device.deviceID == shareState.device.deviceID)
-                                        it.copy(password = value)
+                                        it.copy(password = value, touched = true)
                                     else it
                                 }
                                 onMarkDirty()

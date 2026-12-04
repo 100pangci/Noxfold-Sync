@@ -4,14 +4,18 @@ import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.remember
 import com.nutomic.syncthingandroid.ui.theme.ApplicationTheme
 import com.nutomic.syncthingandroid.ui.CompositionLocalsHost
 import com.nutomic.syncthingandroid.ui.nav.EditStateStore
 import com.nutomic.syncthingandroid.ui.nav.ResultBus
+import com.nutomic.syncthingandroid.ui.nav.putEditDrafts
+import com.nutomic.syncthingandroid.ui.nav.restoreEditDrafts
 import com.nutomic.syncthingandroid.ui.screens.folder.FolderEditScreen
 import com.nutomic.syncthingandroid.ui.screens.folder.FolderEditStateHolder
 import com.nutomic.syncthingandroid.ui.screens.folder.LocalFolderEditStateStore
+import com.nutomic.syncthingandroid.ui.screens.folder.decodeFolderDraft
+import com.nutomic.syncthingandroid.ui.screens.folder.encodeFolderDraft
+import com.nutomic.syncthingandroid.ui.screens.folder.folderEditStateKey
 
 /**
  * Deep link host for the "folder shared by device" notification.
@@ -19,6 +23,11 @@ import com.nutomic.syncthingandroid.ui.screens.folder.LocalFolderEditStateStore
  * [com.nutomic.syncthingandroid.ui.screens.folder.FolderEditScreen].
  */
 class FolderActivity : SyncthingActivity() {
+
+    // Activity field (not remember {}) so onSaveInstanceState can snapshot the
+    // draft and restore it after process death. Single-screen host: the store
+    // holds exactly one draft.
+    private val folderEditStateStore = EditStateStore { FolderEditStateHolder() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -31,12 +40,18 @@ class FolderActivity : SyncthingActivity() {
         val notificationId = intent.getIntExtra(EXTRA_NOTIFICATION_ID, 0)
         val receiveEncrypted = intent.getBooleanExtra(EXTRA_RECEIVE_ENCRYPTED, false)
 
+        savedInstanceState?.restoreEditDrafts(
+            STATE_FOLDER_DRAFT, folderEditStateStore, ::decodeFolderDraft,
+        )
+        // The screen reads exactly this key; drop anything else so a restored
+        // draft can never shadow a different edit session.
+        folderEditStateStore.retainAll(setOf(folderEditStateKey(folderId, isCreate)))
+
         val resultBus = ResultBus()
         setContent {
             ApplicationTheme {
                 // Single-screen host: the store has exactly one draft (no back stack
-                // to watch); it dies with the activity.
-                val folderEditStateStore = remember { EditStateStore { FolderEditStateHolder() } }
+                // to watch); it is persisted through onSaveInstanceState.
                 CompositionLocalsHost(activity = this, resultBus = resultBus) {
                     CompositionLocalProvider(
                         LocalFolderEditStateStore provides folderEditStateStore,
@@ -55,6 +70,11 @@ class FolderActivity : SyncthingActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putEditDrafts(STATE_FOLDER_DRAFT, folderEditStateStore, ::encodeFolderDraft)
+    }
+
     companion object {
         const val EXTRA_DEVICE_ID = ".activities.FolderActivity.DEVICE_ID"
         const val EXTRA_FOLDER_ID = ".activities.FolderActivity.FOLDER_ID"
@@ -62,5 +82,7 @@ class FolderActivity : SyncthingActivity() {
         const val EXTRA_IS_CREATE = ".activities.FolderActivity.IS_CREATE"
         const val EXTRA_NOTIFICATION_ID = ".activities.FolderActivity.NOTIFICATION_ID"
         const val EXTRA_RECEIVE_ENCRYPTED = ".activities.FolderActivity.RECEIVE_ENCRYPTED"
+
+        private const val STATE_FOLDER_DRAFT = "edit_draft.folder"
     }
 }

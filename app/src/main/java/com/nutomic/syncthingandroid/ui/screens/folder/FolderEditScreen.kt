@@ -146,10 +146,80 @@ fun FolderEditScreen(
     // The delay keeps the REST-callback recompositions out of the enter transition.
     LaunchedEffect(apiConfigLoaded, holder.folder?.id) {
         delay(450)
-        if (!isCreate && apiConfigLoaded && holder.folder != null && !holder.needsUpdate) {
-            resyncCleanDraftFromApi(context, api, configRouter, holder, navigator)
+        if (holder.folder != null) {
+            if (holder.restoredFromState && isCreate) {
+                // A restored create draft only POSTs a new folder; it cannot
+                // resurrect a deleted one, so its save gate is released right
+                // after the (skipped) write probe has run, so the rest of the
+                // form is fully usable.
+                withContext(Dispatchers.IO) { checkWriteAndUpdateUI(context, holder) }
+                holder.restoredFromState = false
+            }
+            if (holder.restoredFromState) {
+                // A restored edit draft skipped the init, including its
+                // existence check: the folder may have been deleted while the
+                // app was dead. Saving it would PUT the whole stale object and
+                // resurrect it. Same contract as the init's "not found" -
+                // including the config.xml fallback when the service is down.
+                // The flag is cleared only after the check: saveFolder gates on
+                // it, so a save racing the check is refused, and a cancelled
+                // check (Nav3 composition reuse) leaves it set for the next
+                // composition to retry.
+                if (!folderStillExists(configRouter, api, holder.folder?.id)) {
+                    navigator.navigateBack()
+                    return@LaunchedEffect
+                }
+                // The write probe is deliberately not part of the saved draft,
+                // and neither the init tail nor the clean resync below runs for
+                // a restored draft that is dirty: without this measurement the
+                // path/type/ignore controls would stay disabled forever.
+                // A clean draft is probed by the resync instead - don't do it
+                // twice. (The retry effect may probe concurrently; the probe is
+                // idempotent, a duplicate run only costs one background fork.)
+                val willResync = apiConfigLoaded && !holder.needsUpdate
+                if (!willResync && !holder.canWriteToPathKnown) {
+                    withContext(Dispatchers.IO) { checkWriteAndUpdateUI(context, holder) }
+                }
+                holder.restoredFromState = false
+            }
+            if (!isCreate && apiConfigLoaded && !holder.needsUpdate) {
+                resyncCleanDraftFromApi(context, api, configRouter, holder, navigator)
+            }
         }
         refreshDeviceShareStates(configRouter, api, holder)
+    }
+    // The slow half of the init may have been cancelled by Nav3 composition
+    // reuse, and its ignore-rule fetch fails silently (the REST error callback
+    // is empty). Once the service is up, retry with backoff until the rules
+    // land: until then the draft cannot know whether its ignore text is a
+    // faithful copy or an empty placeholder. The trailing write probe heals
+    // the other half of a cancelled init tail.
+    LaunchedEffect(holder, apiConfigLoaded) {
+        if (isCreate || holder.folder == null) return@LaunchedEffect
+        // Let the init tail's own attempt (450ms) land first: on the normal
+        // open path it succeeds, and its state write then happens after the
+        // enter transition instead of during it.
+        delay(900)
+        var attempts = 0
+        while (!holder.ignoreListLoaded && holder.folder != null && attempts < 4) {
+            if (attempts > 0) delay(1_000L shl (attempts - 1))
+            try {
+                fetchIgnoreList(configRouter, api, holder)
+            } catch (e: ConfigXml.OpenConfigException) {
+                // Corrupt config and no REST api: nothing to read this round.
+            }
+            attempts++
+            // The REST read is asynchronous: give the callback time to land
+            // before re-checking. (Without the api, ConfigRouter reads the
+            // .stignore file through the config.xml fallback synchronously.)
+            delay(450)
+        }
+        // Heal an init tail that was cancelled before its write probe; skip the
+        // duplicate probe on the normal open path (already measured there).
+        // The write test forks two shell subprocesses - never on the main thread.
+        if (!holder.canWriteToPathKnown) {
+            withContext(Dispatchers.IO) { checkWriteAndUpdateUI(context, holder) }
+        }
     }
     // Collect folder picker result pushed by the FolderPicker route.
     // Holder-keyed: see the init effect comment on Nav3 composition reuse.
@@ -217,6 +287,14 @@ fun FolderEditScreen(
 
     fun saveFolder() {
         val folder = holder.folder ?: return
+        if (holder.restoredFromState) {
+            // A restored draft skipped the init's "folder not found" check and
+            // its verification has not landed yet: saving now could resurrect
+            // a folder deleted while the app was dead (updateFolder PUTs the
+            // whole object).
+            Toast.makeText(context, R.string.state_loading, Toast.LENGTH_SHORT).show()
+            return
+        }
         FolderEditActions.save(
             scope = scope,
             context = context,
@@ -575,11 +653,6 @@ private suspend fun initFolderEditState(
             return
         }
         holder.folder = found
-        // Defer past the enter transition; the callback's state write recomposes the editor.
-        delay(450)
-        configRouter.getFolderIgnoreList(api, found) { list ->
-            holder.ignoreListText = list.ignore?.joinToString("\n") ?: ""
-        }
     }
     holder.customSyncConditions = if (isCreate) false else preferences.getBoolean(
         Constants.DYN_PREF_OBJECT_CUSTOM_SYNC_CONDITIONS(
@@ -589,16 +662,82 @@ private suspend fun initFolderEditState(
     holder.runScript = preferences.getBoolean(
         Constants.DYN_PREF_OBJECT_FOLDER_RUN_SCRIPT(holder.folder!!.id), false
     )
-    // Evaluate the write access of the folder path so "folder type" and the
-    // ignore patterns are enabled for folders that are only being edited.
-    // The write test forks two shell subprocesses - never on the main thread.
-    withContext(Dispatchers.IO) { checkWriteAndUpdateUI(context, holder) }
     // Automatically share with the given device (e.g. when accepting a folder share).
     deviceId?.let { devId ->
         holder.folder?.addDevice(com.nutomic.syncthingandroid.model.SharedWithDevice().apply {
             deviceID = devId
         })
         holder.needsUpdate = true
+    }
+    if (isCreate) {
+        // A new folder never loads ignore rules.
+        holder.ignoreListLoaded = true
+    }
+    // From here on the draft may be persisted into the saved instance state:
+    // every cheap, synchronously filled field is in place. This is set BEFORE
+    // the slow tail below: Nav3 disposes this entry when another route covers
+    // it (sync conditions / folder picker), which cancels this coroutine
+    // mid-tail - the draft must already be persistable at that point.
+    holder.initialized = true
+    // The slow tail runs here, and the retry effect above resumes it if this
+    // coroutine is cancelled by Nav3 composition reuse or its ignore read fails.
+    loadFolderEditTail(context, configRouter, api, holder)
+}
+
+/**
+ * Slow second half of the draft init, deliberately kept outside
+ * [initFolderEditState] so it can run again after being cancelled by Nav3
+ * composition reuse, and so a failed ignore-rule fetch is retried once the
+ * service is available instead of never.
+ *
+ * Both steps tolerate a missing network: the ignore read may fail silently
+ * (its callback never fires), in which case [FolderEditStateHolder.ignoreListLoaded]
+ * stays false and the draft is persisted with that flag - a restored editor
+ * then fetches the rules again instead of treating the empty placeholder as
+ * the configured list.
+ */
+private suspend fun loadFolderEditTail(
+    context: Context,
+    configRouter: ConfigRouter,
+    api: RestApi?,
+    holder: FolderEditStateHolder,
+) {
+    if (holder.folder == null) return
+    // Defer past the enter transition; the callback's state write recomposes the editor.
+    delay(450)
+    if (!holder.ignoreListLoaded) {
+        fetchIgnoreList(configRouter, api, holder)
+    }
+    // Evaluate the write access of the folder path so "folder type" and the
+    // ignore patterns are enabled for folders that are only being edited.
+    // Skipped when the retry effect already measured it (normal open path with
+    // the service up): the probe forks two shell subprocesses, run it once.
+    if (!holder.canWriteToPathKnown) {
+        withContext(Dispatchers.IO) { checkWriteAndUpdateUI(context, holder) }
+    }
+}
+
+/**
+ * Reads the configured ignore rules into the draft's editor text.
+ *
+ * Never overwrites text the user already edited ([FolderEditStateHolder.ignoreListNeedsUpdate]):
+ * the read is asynchronous and a slow/failed-then-retried response must not
+ * silently discard the user's edits - save posts the editor text as the whole
+ * rule list. [FolderEditStateHolder.ignoreListLoaded] is set either way: a
+ * landed server value means there is nothing left to retry, even when the
+ * response was not applied.
+ */
+private fun fetchIgnoreList(
+    configRouter: ConfigRouter,
+    api: RestApi?,
+    holder: FolderEditStateHolder,
+) {
+    val folder = holder.folder ?: return
+    configRouter.getFolderIgnoreList(api, folder) { list ->
+        if (!holder.ignoreListNeedsUpdate) {
+            holder.ignoreListText = list.ignore?.joinToString("\n") ?: ""
+        }
+        holder.ignoreListLoaded = true
     }
 }
 
@@ -668,11 +807,26 @@ private suspend fun resyncCleanDraftFromApi(
     }
     holder.folderUri = null
     holder.needsUpdate = false
-    configRouter.getFolderIgnoreList(api, live) { list ->
-        holder.ignoreListText = list.ignore?.joinToString("\n") ?: ""
-    }
+    // Marks the rules loaded too: this read is what the retry effect waits for.
+    fetchIgnoreList(configRouter, api, holder)
     // The write test forks two shell subprocesses - never on the main thread.
     withContext(Dispatchers.IO) { checkWriteAndUpdateUI(context, holder) }
+}
+
+/** True when the live config still lists the folder (REST or config.xml). */
+private suspend fun folderStillExists(
+    configRouter: ConfigRouter,
+    api: RestApi?,
+    folderId: String?,
+): Boolean {
+    if (folderId == null) return true
+    val folders = try {
+        withContext(Dispatchers.IO) { configRouter.getFolders(api) }
+    } catch (e: ConfigXml.OpenConfigException) {
+        // Cannot verify (e.g. config temporarily unreadable): keep editing.
+        return true
+    }
+    return folders.any { it.id == folderId }
 }
 
 private suspend fun refreshDeviceShareStates(
@@ -682,10 +836,20 @@ private suspend fun refreshDeviceShareStates(
 ) {
     val f = holder.folder ?: return
     val devices = withContext(Dispatchers.IO) { configRouter.getDevices(api, false) }
+    val previous = holder.deviceStates.associateBy { it.device.deviceID }
     holder.deviceStates = devices.map { device ->
-        val shared = f.getDevice(device.deviceID) != null
-        val password = f.getDevice(device.deviceID)?.encryptionPassword ?: ""
-        DeviceShareState(device, shared, password)
+        val restored = previous[device.deviceID]
+        if (restored != null && restored.touched) {
+            // Keep the user's toggle + encryption password: un-sharing and
+            // re-sharing re-adds the device with an empty password, so only
+            // this entry still carries the original one. Rebase onto the live
+            // device object (name/group may have changed).
+            restored.copy(device = device)
+        } else {
+            val shared = f.getDevice(device.deviceID) != null
+            val password = f.getDevice(device.deviceID)?.encryptionPassword ?: ""
+            DeviceShareState(device, shared, password)
+        }
     }
 }
 

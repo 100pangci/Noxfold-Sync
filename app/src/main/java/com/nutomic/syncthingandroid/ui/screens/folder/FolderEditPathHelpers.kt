@@ -15,6 +15,8 @@ import com.nutomic.syncthingandroid.util.Util
 internal fun checkWriteAndUpdateUI(context: Context, holder: FolderEditStateHolder) {
     val folder = holder.folder ?: return
     if (folder.path.isNullOrEmpty()) {
+        // Nothing to measure yet (e.g. a restored create draft): the probe
+        // runs again as soon as a path is picked.
         return
     }
     // In root mode the core accesses paths with root privileges, so the write probe must
@@ -24,6 +26,7 @@ internal fun checkWriteAndUpdateUI(context: Context, holder: FolderEditStateHold
         (context.applicationContext as SyncthingApp).preferences
     )
     holder.canWriteToPath = Util.nativeBinaryCanWriteToPath(context, folder.path, asRoot)
+    holder.canWriteToPathKnown = true
     if (!holder.canWriteToPath) {
         // Force "sendonly" folder.
         folder.type = Constants.FOLDER_TYPE_SEND_ONLY
