@@ -8,6 +8,14 @@ internal data class DeviceShareState(
     val device: Device,
     val shared: Boolean,
     val password: String,
+    /**
+     * True once the user changed this entry (or it was restored from saved
+     * state). The live-config refresh keeps touched entries as-is; untouched
+     * ones follow the config. Needed because toggling share off and on again
+     * re-adds the device to `folder.devices` with an empty password - only
+     * this state still carries the original one.
+     */
+    val touched: Boolean = false,
 )
 
 internal fun generateRandomFolderId(): String {

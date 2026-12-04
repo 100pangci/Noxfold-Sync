@@ -422,7 +422,7 @@ private fun DeviceFoldersCard(
                                 onValueChange = { checked ->
                                     holder.folderStates = holder.folderStates.map {
                                         if (it.folder.id == shareState.folder.id)
-                                            it.copy(shared = checked)
+                                            it.copy(shared = checked, touched = true)
                                         else it
                                     }
                                     holder.needsUpdate = true
@@ -467,7 +467,7 @@ private fun DeviceFoldersCard(
                             onValueChange = { value ->
                                 holder.folderStates = holder.folderStates.map {
                                     if (it.folder.id == shareState.folder.id)
-                                        it.copy(password = value)
+                                        it.copy(password = value, touched = true)
                                     else it
                                 }
                                 holder.needsUpdate = true

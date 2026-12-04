@@ -350,3 +350,63 @@ P1 与 P2 已全部实施；P3 未动。
 - `./gradlew :app:testDebugUnitTest`：通过。
 - `./gradlew :app:lintDebug`：通过，0 errors / 59 warnings（修复前 0 errors / 322 warnings）。剩余 warning 均为既有项：`UseKtx` 40、`MissingQuantity` 11（翻译由 Weblate 维护）、`DiscouragedApi` 2（相机方向）、`ApplySharedPref` 2（SafBridge 有意立即落盘）、`DiscouragedPrivateApi` 1（API 26–28 证书反射回退）。
 - `./gradlew :app:assembleDebug`：未完成，原因是环境缺少 Go 工具链（`:syncthing:buildNative` 报 `go is not available on the PATH`），与本次改动无关。
+
+## 10. 复审（2026-12-04）：仍不够现代化的设计
+
+方法：6 个维度（架构/Compose/服务层/构建/安全/资源）并行审计 + 3 组独立对抗性证伪，共 25 条原始发现，确认 24 条、驳回 1 条；主代理另独立核实 3 条。本节只记录 §9 之后仍然成立的问题；纯 bug 与格式偏好不在范围内。行号以 2026-12-04 的 HEAD（`3d0cb17b`）为准。本轮为只读复审，未重新运行构建与测试。
+
+### 10.1 优先处理（P2）
+
+| 问题 | 位置 | 说明与建议 |
+|---|---|---|
+| 编辑草稿无法跨进程死亡恢复 ✅ 2026-12-04 已修 | `ui/nav/EditStateStore.kt:24-28`、`activities/MainActivity.kt:103-113`、`AndroidManifest.xml:107-115` | back stack 用 `rememberSerializable`，草稿却只存在普通 `remember` 的内存 map；进程被回收后导航恢复到编辑路由，草稿按配置重新初始化，未保存输入静默丢失（`configChanges` 只覆盖旋转/尺寸变化）。**已实施**：`EditStateStore` 增加 `snapshot()`/`restore()`；新增 `EditDraftPersistence.kt`（草稿以 `AtomicFile` 原子写入应用私有目录，Bundle 只保留 UUID）与 `FolderEditDraft.kt`/`DeviceEditDraft.kt`（`@Serializable` 草稿，只存用户可编辑且不可再生的字段；`isSaving` 不重置为 true，共享列表快照精简为显示字段，`draftJson` 用 `encodeDefaults=false` 控制文件大小）；三个宿主 Activity 把 store 提升为字段，`onCreate` 组帧前从文件恢复、`onSaveInstanceState` 写文件并保存 UUID。**复审后加固**：①`initialized` 在廉价同步段（模型/prefs/通知分享）完成后、慢段（忽略列表、写探测）之前置位，避免 Nav3 路由覆盖取消 init 后永不持久化；慢段拆为 `loadFolderEditTail`，由独立 effect 重试，忽略列表读取失败时以 `ignoreListLoaded=false` 落盘、恢复后重取，不再整会话封锁持久化；②`restoredFromState` 标记恢复草稿：首次配置就绪时校验文件夹/设备仍存在（不存在则返回，避免保存复活已删实体），校验完成前拒绝保存；③设备页 `folderStatesLive` 门控：恢复的共享列表在 450ms rebase 前不允许保存，避免用旧快照整体覆写 Folder；④文件夹页 `deviceStates`/设备页 `folderStates` 增加 `touched` 并在刷新时保留用户勾选和加密密码（取消再勾选共享会以空密码重加设备，只有该状态还持有原密码）；⑤版本分类/新建分组对话框改用 `rememberSaveable`。前两轮独立对抗式复核共确认 16 条问题，均已修复；其后 279 个单测通过。另修复本次反馈的 2 条；本次追加改动尚未运行构建和测试。第二轮针对加固代码又发现 6 条：⑥恢复的**创建模式**草稿 `restoredFromState` 永不清除导致保存被永久拦截——改为创建模式在校验写探测后立即放行；⑦新建设备的恢复草稿原会绕过 `folderStatesLive` 门控、用最小 `Folder` 快照整体 PUT 覆盖所有文件夹——删除创建模式的特例，门控统一生效；⑧恢复的脏草稿不再重测写权限，路径/类型/忽略规则控件永久禁用——存在性校验后补一次 `checkWriteAndUpdateUI`，并以 `canWriteToPathKnown` 去重避免常规路径重复 fork 子进程；⑨重试的忽略规则读取会覆盖用户已输入并标记 `ignoreListNeedsUpdate` 的文本——抽 `fetchIgnoreList`，仅未编辑时写入，且读到即置 `ignoreListLoaded`；⑩忽略规则读取只在 `apiConfigLoaded` 变化时试一次——改为最多 4 次指数退避重试；⑪`restoredFromState` 在校验完成前就被清除，校验被取消时可绕过防复活检查——改为一律校验成功后才清除（取消则下次组合重试）。第三轮审查指出：⑫恢复的文件夹/设备草稿仍会整体写回旧模型，可能覆盖死亡期间新增的字段或共享——快照新增基线模型，保存时对比基线与草稿，仅将用户改过的字段递归合并到保存前最新配置；共享项只写入 `touched` 项；取不到最新对象时拒绝保存并保留草稿；⑬大草稿（例如超长 `.stignore`）可能超过 Binder 事务预算——草稿体改存应用私有 `AtomicFile`，系统 Bundle 只带 UUID，Activity 正常结束时清理文件。 |
+| 服务未就绪时反复解析同一份 config.xml | `util/ConfigRouter.kt:25-35,211-220`、`util/ConfigXml.kt:75-78,226-240`、`ui/screens/home/HomeDataHost.kt:61-112`、`service/Constants.kt:196-198` | REST 未就绪时每次读取都 `loadConfig()`→重新打开并 DOM 解析 XML；HomeDataHost 在 fallback 状态下每 1 秒读 folders、每 3 秒读 devices，devices 循环还会再读一次 folders。建议按文件 mtime/配置版本缓存解析结果，并在写入后失效；HomeDataHost 从同一快照派生三份数据。 |
+| 分组展开状态未暴露给 TalkBack | `ui/screens/home/HomeGroupCard.kt:108-120` | 标题行只有 `clickable`，箭头靠 `graphicsLayer` 旋转，语义树中没有展开/收起状态。建议改用 `toggleable(value = expanded, role = Role.Button)` 或补本地化 `stateDescription`。 |
+| 返回箭头用“取消”作为读屏标签 | `DeviceEditScreen.kt:313`、`FolderEditScreen.kt:325`、`FolderPickerScreen.kt:150`、`SyncConditionsScreen.kt:128`、`LogScreen.kt:77`、`PhotoShootIntroScreen.kt:94` | 6 个屏幕的返回箭头 `contentDescription = android.R.string.cancel`，TalkBack 会读成“取消”而非“返回”；项目已有 `R.string.back`，其余 6 处（SettingsScaffold、WebGuiScreen、RecentChangesScreen、OnboardingScaffold、LicensesScreen 等）用法正确。统一改为 `R.string.back`。 |
+
+### 10.2 架构与状态（P3）
+
+- **状态恢复只覆盖拍照**：全仓仅 `PhotoShootViewModel` 一个 ViewModel；`OnboardingActivity` 仍用 Java `Serializable` 保存整块 UI state（`:53,224,232`），`EditStateStore` 自管草稿。建议按屏幕增量迁移，不必一次性重写。
+- **SharedPreferences 混合期未结束**：`SharedPreferenceFlow.kt:18-54` 双向同步 Flow 与磁盘；`getDefaultSharedPreferences` 仍分布在 13 个文件（约 35 处入口）。建议先统一读写入口，再按偏好组迁移 DataStore。
+- **多 Activity + 双 NavDisplay**：`MainActivity`（`:208`）与 `SettingsActivity`（`:103`）各维护一套导航与自适应 scene，另有 11 个宿主壳 Activity。全量单 Activity 化的主要阻塞是通知、分享、QS 磁贴、Web GUI 的系统入口与任务栈契约，需先设计 deep link 再迁移。
+- **Nav3 补偿层不能盲删**：`EditStateStore` 与 `HomeDataHost` 的注释记录了 Nav3 1.1.3 的 entry 生命周期行为；升级 Nav3 后需逐项验证（覆盖编辑页草稿仍在、弹栈重开为空草稿、返回主页不闪空）再删。
+
+### 10.3 服务层与数据流（P3）
+
+- **RestApi 双层 API**：callback/fire-and-forget、suspend、StateFlow 三套风格并存（`:72-77,251-290,745-800`）；28 处 `synchronized(configLock)`；单线程 `Executors.newSingleThreadExecutor()`（`:222`）与协程并存；36 处 `!!`。建议逐端点迁到原生 suspend，配置收敛为单一 repository + 不可变快照 `StateFlow`。
+- **SyncthingService 职责集中**：1225 行，同时负责任务生命周期、状态机、通知、REST 启动、证书、备份、run conditions；状态用 `enum State` + 手工 listener 集合，`@Volatile isRunning` 语义是“服务存活”而非“同步运行”。可保留 Service 作为系统适配器，逐步抽离管理器并发布 `StateFlow<State>`。
+- **事件轮询取消不穿透到 HTTP**：`EventPoller.stop()` 只取消协程，`RestApi.getEvents`（`:1138-1166`）在 `restScope` 里发请求，底层 OkHttp call 不会随 `pollJob` 取消（`ApiClient` 本身支持取消）。影响有限（短轮询 GET），但可改为原生 suspend `getEvents` 或 `callbackFlow` + `awaitClose`。
+- **UI 层轮询**：主页设备状态每 3 秒由 Compose 宿主主动拉取（`HomeDataHost.kt:83-112`），而 `RestApi.totalSyncCompletion` 已是事件驱动。可先把设备状态迁入服务层 `StateFlow`，Compose 只收集。
+- **QS 磁贴可用性判断仍自相矛盾**（§4.5 遗留）：`QuickSettingsTileSchedule.onStartListening` 先 `bindService(BIND_AUTO_CREATE)`，随后 `setTileUnavailable()` 读取 `SyncthingService.isRunning`，而该值在 `onCreate` 即置 true——绑定本身会让“是否运行”变为真。建议改为读取持久化的用户开关或服务发布的真实运行状态，不要用绑定副作用判断。
+
+### 10.4 UI、资源与 Manifest（P3）
+
+- **前台反馈仍用 Toast**：65 处 `Toast.makeText`、0 处 Snackbar；主屏 SAF 重新授权、文件夹删除失败等都在前台流程中。建议先为 Compose 屏幕提供共享 `SnackbarHostState`，优先迁移可重试/失败类提示，不必机械替换全部。
+- **未接入 SplashScreen API**：`themes.xml:3-5` 仍是平台 `Theme.Material.*` + `windowBackground`，无 `core-splashscreen` 依赖，`MainActivity` 未 `installSplashScreen()`；与已实现的 Material You/AMOLED 首帧策略仍有平台差异。
+- **触控目标偏小**：`FolderRow.kt:138-151,200-222` 的冲突/重新授权徽标为 `Surface + clickable`，上下内边距 4dp、图标 14dp，实际点击高度约 24–28dp，低于 48dp。建议加 `minimumInteractiveComponentSize()` 或 `heightIn(min = 48.dp)`。
+- **WebView 导航放行只比对 host**：`WebGuiActivity.kt:314-319` 对 `host == webGuiHost` 直接返回 false，未限制 scheme 与端口；目标虽固定 127.0.0.1，建议收紧为 scheme/host/port 全等，非 HTTP(S) 一律外部打开。
+- **Manifest 死配置**：`MainActivity` 为 `exported="false"`（`:113`）却带 `QS_TILE_PREFERENCES` 与 `${applicationId}.MainActivity.EXIT` 两个 intent-filter（`:116-122`）。前者由 SystemUI 跨进程启动，`exported=false` 下不可达，且代码中无任何处理该 action 的逻辑；后者是显式 Intent（通知 PendingIntent 以本应用身份执行），filter 冗余。建议删除 filter，或在确需长按磁贴进入设置时显式导出并处理该 action。
+- **翻译缺口**：`folder_delete_failed`（`strings.xml:776`，FolderEditScreen 使用）在全部 38 个 `values-*` 中均缺失，与 README “全语言 100% 覆盖”的表述不符；其余 7 个缺失键是 `<translatable="false">`，属 §9.2 的有意清理。
+- **启动模式**：`OnboardingActivity`/`PhotoShootActivity` 使用 `singleInstance`（`:88,104`）。这是旧式写法，会让 Activity 独占任务栈；若仅为 QS 磁贴入口，建议改用 `singleTop`/`singleTask` 或显式 flag 表达意图（需真机复核对返回栈的影响）。
+- **Release 也启用 StrictMode `detectAll()`**：`SyncthingApp.kt:27-32` 无 debug 门槛，`penaltyLog` 只记录日志，不致命，但属工程卫生问题；建议仅 debug 或只保留确有需要的检测项。
+
+### 10.5 构建与工程（P3）
+
+- **无代码风格工具**：无 ktlint/detekt/spotless，也无 `.editorconfig`；建议先接 ktlint 只检查模式，再设为 CI 必过。
+- **测试分层缺口**：无 `androidTest`、macrobenchmark、baseline profile、截图测试；仅 Robolectric 单测 + 2 个 Compose UI 测试，CI 只在 Debug 跑单测。优先补少量 instrumentation 测试覆盖 SAF/前台服务/Activity 生命周期。
+- **依赖校验与锁定缺失**：无 `verification-metadata.xml`、无 lockfile。建议先对 Google Maven/Maven Central 试点，再评估 JitPack（libsu）的维护成本。
+- **依赖老化**：`zxing-android-embedded` 4.3.0 上游长期停更、无更高版本可升，短期只能做长期替换评估（CameraX + 扫码库）；`jbcrypt` 0.4 是最终版，`CVE-2015-0886` 已在其修复，无需迁移；`material-icons-extended` 冻结属已知项。
+
+### 10.6 证伪与不建议改
+
+1. **Release workflow 权限**：`common-build.yaml`/`common-sign.yaml` 均声明 `permissions: contents: read`，可复用工作流权限只能降级，写权限仅作用于 release 作业，现配置已是最小权限，无需修改。
+2. **jbcrypt 不必升级**：0.4 无已知未修复 CVE，生成的 `$2a$` 哈希可被 Syncthing 接受。
+3. **zxing 不能只按“版本旧”升级**：4.3.0 已是该封装最后一个版本，替换需要完整回归相机与 Activity 集成。
+4. **Nav3 补偿层与 `useLegacyPackaging` 保留**：前者是 1.1.3 生命周期缺陷的应对，后者是原生核心解压执行的前提（§6.3），都不要随“清理”删除。
+
+### 10.7 建议顺序
+
+1. 修 4 条 P2：返回箭头语义、分组展开语义、ConfigRouter 解析缓存、编辑草稿 SavedStateHandle。
+2. 清理 Manifest 死 filter，补 `folder_delete_failed` 翻译，收紧 WebView scheme/port。
+3. 服务层按“设备状态 StateFlow → 事件取消穿透 → RestApi 单层化”顺序渐进重构。
+4. 工程侧接入 ktlint 与少量 instrumentation 测试，再评估依赖校验。

@@ -42,6 +42,11 @@ import com.nutomic.syncthingandroid.ui.nav.AppRoute
 import com.nutomic.syncthingandroid.ui.nav.BackPressGuard
 import com.nutomic.syncthingandroid.ui.nav.clearAfterLast
 import com.nutomic.syncthingandroid.ui.nav.EditStateStore
+import com.nutomic.syncthingandroid.ui.nav.clearEditDraftFile
+import com.nutomic.syncthingandroid.ui.nav.newEditDraftFileId
+import com.nutomic.syncthingandroid.ui.nav.putEditDrafts
+import com.nutomic.syncthingandroid.ui.nav.restoreEditDrafts
+import com.nutomic.syncthingandroid.ui.nav.validEditDraftFileId
 import com.nutomic.syncthingandroid.ui.nav.IntentAppNavigator
 import com.nutomic.syncthingandroid.ui.nav.LocalAppNavigator
 import com.nutomic.syncthingandroid.ui.nav.LocalResultBus
@@ -50,11 +55,15 @@ import com.nutomic.syncthingandroid.ui.nav.replaceAfterLast
 import com.nutomic.syncthingandroid.ui.dialogs.ConfirmDialog
 import com.nutomic.syncthingandroid.ui.screens.device.DeviceEditStateHolder
 import com.nutomic.syncthingandroid.ui.screens.device.LocalDeviceEditStateStore
+import com.nutomic.syncthingandroid.ui.screens.device.decodeDeviceDraft
 import com.nutomic.syncthingandroid.ui.screens.device.deviceEditStateKey
+import com.nutomic.syncthingandroid.ui.screens.device.encodeDeviceDraft
 import com.nutomic.syncthingandroid.ui.screens.home.HomeDataHost
 import com.nutomic.syncthingandroid.ui.screens.home.HomeScreen
 import com.nutomic.syncthingandroid.ui.screens.folder.FolderEditStateHolder
 import com.nutomic.syncthingandroid.ui.screens.folder.LocalFolderEditStateStore
+import com.nutomic.syncthingandroid.ui.screens.folder.decodeFolderDraft
+import com.nutomic.syncthingandroid.ui.screens.folder.encodeFolderDraft
 import com.nutomic.syncthingandroid.ui.screens.folder.folderEditStateKey
 import com.nutomic.syncthingandroid.ui.screens.syncconditions.SyncConditionsScreen
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -74,12 +83,25 @@ class MainActivity : SyncthingActivity(), OnServiceStateChangeListener {
          * Intent action to exit app.
          */
         const val ACTION_EXIT = ".MainActivity.EXIT"
+
+        private const val STATE_FOLDER_DRAFTS = "edit_drafts.folder"
+        private const val STATE_DEVICE_DRAFTS = "edit_drafts.device"
+        private const val STATE_FOLDER_DRAFT_FILE_ID = "edit_drafts.folder_file_id"
+        private const val STATE_DEVICE_DRAFT_FILE_ID = "edit_drafts.device_file_id"
     }
 
     lateinit var preferences: SharedPreferences
 
     private var serviceState by mutableStateOf(SyncthingService.State.INIT)
     private val resultBus = ResultBus()
+
+    // Edit drafts live outside NavDisplay so covered entries keep them; they are
+    // activity fields (not remember {}) so onSaveInstanceState can snapshot them
+    // into the saved state and survive process death. See EditStateStore.
+    private val folderEditStateStore = EditStateStore { FolderEditStateHolder() }
+    private val deviceEditStateStore = EditStateStore { DeviceEditStateHolder() }
+    private var folderDraftFileId = newEditDraftFileId()
+    private var deviceDraftFileId = newEditDraftFileId()
 
     override fun onServiceStateChange(currentState: SyncthingService.State) {
         serviceState = currentState
@@ -98,6 +120,24 @@ class MainActivity : SyncthingActivity(), OnServiceStateChangeListener {
 
         handleExitIntent(intent)
 
+        // Restore unsaved edit drafts before the composition runs: the editors'
+        // one-shot init skips reloading the config when the holder is populated,
+        // so the user's exact draft (not the config snapshot) comes back.
+        folderDraftFileId = validEditDraftFileId(
+            savedInstanceState?.getString(STATE_FOLDER_DRAFT_FILE_ID)
+        ) ?: folderDraftFileId
+        deviceDraftFileId = validEditDraftFileId(
+            savedInstanceState?.getString(STATE_DEVICE_DRAFT_FILE_ID)
+        ) ?: deviceDraftFileId
+        savedInstanceState?.restoreEditDrafts(
+            this, STATE_FOLDER_DRAFTS, folderDraftFileId,
+            folderEditStateStore, ::decodeFolderDraft,
+        )
+        savedInstanceState?.restoreEditDrafts(
+            this, STATE_DEVICE_DRAFTS, deviceDraftFileId,
+            deviceEditStateStore, ::decodeDeviceDraft,
+        )
+
         setContent {
             ApplicationTheme {
                 val backStack = rememberSerializable(
@@ -105,11 +145,11 @@ class MainActivity : SyncthingActivity(), OnServiceStateChangeListener {
                 ) {
                     NavBackStack(listOfNotNull<AppRoute>(AppRoute.Home).toMutableStateList())
                 }
-                // Edit states live outside NavDisplay so covered entries keep their drafts.
-                // They are also consulted by the persistent Home pane before replacing a
-                // detail: otherwise tapping another row silently discards unsaved edits.
-                val folderEditStateStore = remember { EditStateStore { FolderEditStateHolder() } }
-                val deviceEditStateStore = remember { EditStateStore { DeviceEditStateHolder() } }
+                // Edit states live outside NavDisplay (activity fields, see class body):
+                // covered entries keep their drafts, and onSaveInstanceState persists
+                // them across process death. They are also consulted by the persistent
+                // Home pane before replacing a detail: otherwise tapping another row
+                // silently discards unsaved edits.
                 val pendingHomeAction = remember { mutableStateOf<PendingHomeAction?>(null) }
                 val backGuard = remember { BackPressGuard() }
                 val navigator = remember(
@@ -305,6 +345,22 @@ class MainActivity : SyncthingActivity(), OnServiceStateChangeListener {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        // Uncommitted draft bodies are atomically stored in private files; only
+        // UUIDs go into the Binder-parcelled saved-state Bundle.
+        outState.putString(STATE_FOLDER_DRAFT_FILE_ID, folderDraftFileId)
+        outState.putString(STATE_DEVICE_DRAFT_FILE_ID, deviceDraftFileId)
+        outState.putEditDrafts(
+            this, STATE_FOLDER_DRAFTS, folderDraftFileId,
+            folderEditStateStore, ::encodeFolderDraft,
+        )
+        outState.putEditDrafts(
+            this, STATE_DEVICE_DRAFTS, deviceDraftFileId,
+            deviceEditStateStore, ::encodeDeviceDraft,
+        )
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleExitIntent(intent)
@@ -339,6 +395,10 @@ class MainActivity : SyncthingActivity(), OnServiceStateChangeListener {
 
     override fun onDestroy() {
         service?.unregisterOnServiceStateChangeListener(this)
+        if (isFinishing) {
+            clearEditDraftFile(this, folderDraftFileId)
+            clearEditDraftFile(this, deviceDraftFileId)
+        }
         super.onDestroy()
     }
 

@@ -31,6 +31,19 @@ val prettyJson = Json {
 }
 
 /**
+ * Codec for private-file edit drafts (see EditDraftPersistence.kt).
+ * Unlike [json] it omits fields that already equal their Kotlin default,
+ * reducing disk usage and read/write time. Decoding is unaffected because the
+ * models declare the same defaults.
+ */
+@OptIn(ExperimentalSerializationApi::class)
+val draftJson = Json {
+    ignoreUnknownKeys = true
+    explicitNulls = false
+    encodeDefaults = false
+}
+
+/**
  * Serialisation-based deep copy, replacing the former Gson `Util.deepCopy`.
  * Use only for models that do not expose an explicit `copy()`.
  */
