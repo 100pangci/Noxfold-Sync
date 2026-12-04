@@ -1,6 +1,7 @@
 package com.nutomic.syncthingandroid.activities
 
 import android.Manifest
+import android.content.ClipData
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -115,6 +116,8 @@ class PhotoShootActivity : ComponentActivity() {
 
         val photoUri = FileProvider.getUriForFile(this, "$packageName.provider", photoFile)
         pictureIntent.putExtra(MediaStore.EXTRA_OUTPUT, photoUri)
+        pictureIntent.clipData = ClipData.newRawUri("photo", photoUri)
+        pictureIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
         photoShootViewModel.setPendingPhotoUri(photoUri)
 
         cameraLauncher.launch(pictureIntent)

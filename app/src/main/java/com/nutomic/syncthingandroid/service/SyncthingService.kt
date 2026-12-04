@@ -398,7 +398,9 @@ class SyncthingService : Service() {
                 // to take place. Instead, we will immediately shutdown the crashed
                 // instance forcefully.
                 currentState = State.ERROR
-                shutdownToState(State.DISABLED)
+                shutdownToState(State.DISABLED) {
+                    httpsCertManager.verifyDeferredCertificate(State.ERROR)
+                }
             } else {
                 // Graceful shutdown.
                 if (currentState == State.STARTING ||
@@ -651,6 +653,9 @@ class SyncthingService : Service() {
                 { onApiAvailable() },
                 { onServiceStateChange(currentState) },
                 runAsRoot = AppPrefs.getLastCoreRunAsRoot(preferences),
+                onConfirmedLocalDiscoveryChanged = { enabled ->
+                    syncthingRunnable?.updateLocalDiscovery(enabled)
+                },
             )
             Log.i(TAG, "Web GUI will be available at ${config.webGuiUrl}")
         }
@@ -660,7 +665,8 @@ class SyncthingService : Service() {
             Log.e(TAG, "onStartupTaskCompleteListener: Syncthing binary lifecycle violated")
             return
         }
-        val runnable = SyncthingRunnable(this, srCommand)
+        val localDiscovery = runCatching { config.getOptions().localAnnounceEnabled }.getOrDefault(true)
+        val runnable = SyncthingRunnable(this, srCommand, localDiscovery)
         syncthingRunnable = runnable
 
         // End any still-running old instance (eg left over from an in-place app upgrade)
@@ -931,12 +937,12 @@ class SyncthingService : Service() {
      * the main thread once the binary has fully exited. Must be called from the main
      * thread.
      */
-    fun shutdownToState(newState: State, onShutdownComplete: (() -> Unit)? = null) {
-        if (currentState == State.STARTING) {
+    fun shutdownToState(newState: State, allowStarting: Boolean = false, onShutdownComplete: (() -> Unit)? = null) {
+        if (currentState == State.STARTING && !allowStarting) {
             Log.w(TAG, "Deferring shutdown until State.STARTING was left")
             shutdownScope.launch {
                 delay(SHUTDOWN_RETRY_DELAY_MS)
-                shutdownToState(newState, onShutdownComplete)
+                shutdownToState(newState, allowStarting, onShutdownComplete)
             }
             return
         }
@@ -1136,6 +1142,9 @@ class SyncthingService : Service() {
                 iterator.next().onServiceStateChange(currentState)
             }
         }
+        serviceScope.launch(Dispatchers.Main) {
+            if (currentState == newState) httpsCertManager.verifyDeferredCertificate(newState)
+        }
     }
 
     val runDecisionExplanation: String
@@ -1158,6 +1167,11 @@ class SyncthingService : Service() {
      * @return True if the import was successful, false otherwise (eg if files aren't found).
      */
     fun importConfig(): Boolean {
+        // Do not replace certificate files while the pending certificate transaction owns them.
+        if (httpsCertManager.hasPendingChange()) {
+            Log.w(TAG, "Config import deferred until HTTPS certificate verification finishes")
+            return false
+        }
         return configBackupManager.importConfig()
     }
 

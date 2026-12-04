@@ -37,6 +37,7 @@ fun SettingsBehaviorScreen() {
 
     val autoStart = rememberPreferenceState(Constants.PREF_START_SERVICE_ON_BOOT, false)
     val broadcast = rememberPreferenceState(Constants.PREF_BROADCAST_SERVICE_CONTROL, false)
+    val hideFromRecents = rememberPreferenceState(Constants.PREF_HIDE_FROM_RECENTS, false)
     val overwrite = rememberPreferenceState(Constants.PREF_ALLOW_OVERWRITE_FILES, false)
 
     SettingsScaffold(
@@ -61,6 +62,13 @@ fun SettingsBehaviorScreen() {
                 title = { Text(stringResource(R.string.allow_overwrite_files_title)) },
                 summary = { Text(stringResource(R.string.allow_overwrite_files_summary))},
                 state = overwrite,
+            )
+        }
+        item {
+            SwitchPreference(
+                title = { Text(stringResource(R.string.hide_from_recents_title)) },
+                summary = { Text(stringResource(R.string.hide_from_recents_summary)) },
+                state = hideFromRecents,
             )
         }
         item {

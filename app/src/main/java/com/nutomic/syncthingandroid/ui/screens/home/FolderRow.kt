@@ -244,6 +244,14 @@ internal fun FolderRowContent(
             }
         }
 
+        model.localItemsAndSize?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
         model.invalidText?.let {
             if (it.isNotEmpty()) {
                 Text(

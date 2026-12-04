@@ -32,6 +32,7 @@ data class FolderUiModel(
     val lastItemText: String?,
     val lastItemTimeText: String?,
     val itemsAndSize: String?,
+    val localItemsAndSize: String? = null,
     val invalidText: String?,
     val statusText: String?,
     val statusKind: StatusKind,
@@ -74,6 +75,7 @@ fun buildFolderUiModels(
         var lastItemText: String? = null
         var lastItemTimeText: String? = null
         var itemsAndSize: String? = null
+        var localItemsAndSize: String? = null
         var invalidText: String? = folder.invalid
         var overrideVisible = false
         var revertVisible = false
@@ -213,6 +215,15 @@ fun buildFolderUiModels(
                             Util.readableFileSize(context, folderStatus.inSyncBytes.toDouble()),
                             Util.readableFileSize(context, folderStatus.globalBytes.toDouble())
                         )
+                if (folderStatus.localFiles != folderStatus.globalFiles ||
+                    folderStatus.localBytes != folderStatus.globalBytes) {
+                    localItemsAndSize = resources.getQuantityString(
+                        R.plurals.folder_local_status,
+                        folderStatus.localFiles.coerceIn(0, Int.MAX_VALUE.toLong()).toInt(),
+                        folderStatus.localFiles,
+                        Util.readableFileSize(context, folderStatus.localBytes.toDouble())
+                    )
+                }
             }
 
             invalidText = if (!folderStatus.invalid.isNullOrEmpty()) folderStatus.invalid else folder.invalid
@@ -233,6 +244,7 @@ fun buildFolderUiModels(
             lastItemText = lastItemText,
             lastItemTimeText = lastItemTimeText,
             itemsAndSize = itemsAndSize,
+            localItemsAndSize = localItemsAndSize,
             invalidText = invalidText,
             statusText = statusText,
             statusKind = statusKind,

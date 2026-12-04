@@ -47,6 +47,7 @@ object Constants {
     // Preferences - Behaviour
     const val PREF_START_SERVICE_ON_BOOT       = "always_run_in_background"
     const val PREF_BROADCAST_SERVICE_CONTROL   = "broadcast_service_control"
+    const val PREF_HIDE_FROM_RECENTS = "hide_from_recents"
     const val PREF_ALLOW_OVERWRITE_FILES       = "allow_overwrite_files"
 
     // Preferences - Syncthing Options

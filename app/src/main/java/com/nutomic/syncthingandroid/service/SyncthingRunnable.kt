@@ -51,7 +51,45 @@ import kotlinx.coroutines.runBlocking
  *    here; Math.ceilDiv requires Android API 35+, which would break log trimming on older
  *    devices (latent issue, no core library desugaring is configured).
  */
-class SyncthingRunnable(private val context: Context, command: Command) {
+class SyncthingRunnable(
+    private val context: Context,
+    private val command: Command,
+    localDiscoveryInitiallyEnabled: Boolean = true,
+) {
+    private val multicastMonitor = Any()
+    private var multicastLock: MulticastLock? = null
+    private var executing = false
+    private var localDiscoveryEnabled = localDiscoveryInitiallyEnabled
+
+    /** Called only with a confirmed config; the runner owns the lock until execute finally. */
+    fun updateLocalDiscovery(enabled: Boolean) = synchronized(multicastMonitor) {
+        localDiscoveryEnabled = enabled
+        reconcileMulticastLock()
+    }
+
+    private fun reconcileMulticastLock() {
+        val needed = executing && localDiscoveryEnabled &&
+            (command == Command.main || command == Command.resetdeltas)
+        if (needed && multicastLock == null) {
+            try {
+                val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                multicastLock = wifi?.createMulticastLock("multicastLock")?.apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "Cannot acquire multicast lock", e)
+            }
+        } else if (!needed) {
+            val lock = multicastLock
+            multicastLock = null
+            try {
+                if (lock?.isHeld == true) lock.release()
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "Cannot release multicast lock", e)
+            }
+        }
+    }
 
     lateinit var preferences: SharedPreferences
 
@@ -131,14 +169,12 @@ class SyncthingRunnable(private val context: Context, command: Command) {
         // Trim Syncthing log.
         trimSyncthingLogFile()
 
-        var multicastLock: MulticastLock? = null
         var process: Process? = null
         try {
-            // Android 11 blocks local discovery if we did not acquire MulticastLock.
-            val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-            multicastLock = wifi.createMulticastLock("multicastLock")
-            multicastLock.setReferenceCounted(true)
-            multicastLock.acquire()
+            synchronized(multicastMonitor) {
+                executing = true
+                reconcileMulticastLock()
+            }
 
             /**
              * Setup and run a new syncthing instance
@@ -199,7 +235,10 @@ class SyncthingRunnable(private val context: Context, command: Command) {
             // The binary never ran, so the service must not stay in State.ACTIVE.
             sendStopToService = true
         } finally {
-            multicastLock?.release()
+            synchronized(multicastMonitor) {
+                executing = false
+                reconcileMulticastLock()
+            }
             process?.destroy()
         }
 

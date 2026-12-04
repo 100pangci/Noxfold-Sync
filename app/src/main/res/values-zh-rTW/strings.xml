@@ -1052,4 +1052,9 @@
     <string name="cert_check_trust">受此裝置信任</string>
     <string name="cert_check_validity">有效期間</string>
     <string name="cert_check_key">私密金鑰</string>
+    <string name="hide_from_recents_title">在最近使用的應用程式中隱藏</string>
+    <string name="hide_from_recents_summary">隱藏最近使用的應用程式卡片，背景同步繼續執行。可透過桌面圖示或通知開啟應用程式。</string>
+    <plurals name="folder_local_status">
+        <item quantity="other">本機：%1$d 個檔案 · %2$s</item>
+    </plurals>
 </resources>

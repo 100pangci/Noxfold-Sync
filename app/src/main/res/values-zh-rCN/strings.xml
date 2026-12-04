@@ -1052,4 +1052,9 @@
     <string name="cert_check_trust">受此设备信任</string>
     <string name="cert_check_validity">有效期</string>
     <string name="cert_check_key">私钥</string>
+    <string name="hide_from_recents_title">在最近任务中隐藏</string>
+    <string name="hide_from_recents_summary">隐藏最近任务卡片，后台同步继续运行。可通过桌面图标或通知打开应用。</string>
+    <plurals name="folder_local_status">
+        <item quantity="other">本地：%1$d 个文件 · %2$s</item>
+    </plurals>
 </resources>

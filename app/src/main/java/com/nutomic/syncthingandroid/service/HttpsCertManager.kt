@@ -1,6 +1,7 @@
 package com.nutomic.syncthingandroid.service
 
 import android.util.Log
+import com.nutomic.syncthingandroid.util.CertificateValidator
 
 import com.nutomic.syncthingandroid.service.SyncthingService.HttpsCertReplaceResult
 import com.nutomic.syncthingandroid.service.SyncthingService.OnHttpsCertReplaceResultListener
@@ -15,6 +16,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 
 /**
  * Owns the Web GUI HTTPS certificate replacement/reset logic:
@@ -25,6 +27,20 @@ import kotlinx.coroutines.launch
  * onto the service scope (Dispatchers.Main.immediate).
  */
 class HttpsCertManager(private val service: SyncthingService, private val scope: CoroutineScope) {
+    @Volatile private var operationInProgress = false
+    private var deferredWatchdog: Job? = null
+    private val pendingFile get() = File(service.filesDir, "https-cert-pending")
+    private fun begin(listener: OnHttpsCertReplaceResultListener, block: (OnHttpsCertReplaceResultListener) -> Unit) {
+        if (operationInProgress || pendingFile.exists()) {
+            listener.onResult(HttpsCertReplaceResult.FAILED, "A certificate change is still awaiting verification.")
+            return
+        }
+        operationInProgress = true
+        block(OnHttpsCertReplaceResultListener { result, detail ->
+            operationInProgress = false
+            listener.onResult(result, detail)
+        })
+    }
 
     /**
      * Replaces the Web GUI HTTPS certificate and key with the supplied PEM bytes, then restarts
@@ -37,7 +53,13 @@ class HttpsCertManager(private val service: SyncthingService, private val scope:
      */
     fun replaceHttpsCertificate(certPem: ByteArray, keyPem: ByteArray,
                                 listener: OnHttpsCertReplaceResultListener) {
-        scope.launch { doReplaceHttpsCertificate(certPem, keyPem, listener) }
+        scope.launch {
+            begin(listener) { completion ->
+                val fingerprint = CertificateValidator.leafFingerprint(certPem)
+                if (fingerprint == null) completion.onResult(HttpsCertReplaceResult.FAILED, "Invalid certificate.")
+                else doReplaceHttpsCertificate(certPem, keyPem, completion)
+            }
+        }
     }
 
     /**
@@ -45,7 +67,7 @@ class HttpsCertManager(private val service: SyncthingService, private val scope:
      * certificate at the next start, then restarts (with rollback on failure).
      */
     fun resetHttpsCertificate(listener: OnHttpsCertReplaceResultListener) {
-        scope.launch { doResetHttpsCertificate(listener) }
+        scope.launch { begin(listener, ::doResetHttpsCertificate) }
     }
 
     private fun doReplaceHttpsCertificate(certPem: ByteArray, keyPem: ByteArray,
@@ -76,8 +98,14 @@ class HttpsCertManager(private val service: SyncthingService, private val scope:
 
     private fun backupWriteAndVerify(certFile: File, keyFile: File, certPem: ByteArray, keyPem: ByteArray,
                                      listener: OnHttpsCertReplaceResultListener) {
-        val certBak = backupFile(certFile)
-        val keyBak = backupFile(keyFile)
+        val backups = try {
+            backupPair(certFile, keyFile)
+        } catch (e: IOException) {
+            if (service.shouldRunAfterRestart()) service.launchStartupTask(SyncthingRunnable.Command.main)
+            listener.onResult(HttpsCertReplaceResult.FAILED, e.message)
+            return
+        }
+        val (certBak, keyBak) = backups
 
         try {
             writeBytesAtomic(certFile, certPem)
@@ -94,7 +122,7 @@ class HttpsCertManager(private val service: SyncthingService, private val scope:
             return
         }
 
-        applyCertChangeWithVerify(certFile, keyFile, certBak, keyBak, listener)
+        applyCertChangeWithVerify(certFile, keyFile, certBak, keyBak, CertificateValidator.leafFingerprint(certPem), listener)
     }
 
     private fun doResetHttpsCertificate(listener: OnHttpsCertReplaceResultListener) {
@@ -110,13 +138,14 @@ class HttpsCertManager(private val service: SyncthingService, private val scope:
         val keyFile = Constants.getHttpsKeyFile(service)
 
         val continueReset = {
-            val certBak = backupFile(certFile)
-            val keyBak = backupFile(keyFile)
-            // Removing the files makes syncthing generate a fresh self-signed certificate at startup.
-            deleteQuietly(certFile)
-            deleteQuietly(keyFile)
-
-            applyCertChangeWithVerify(certFile, keyFile, certBak, keyBak, listener)
+            try {
+                val (certBak, keyBak) = backupPair(certFile, keyFile)
+                // Moving the files out makes Syncthing generate a new self-signed certificate.
+                applyCertChangeWithVerify(certFile, keyFile, certBak, keyBak, null, listener)
+            } catch (e: IOException) {
+                if (service.shouldRunAfterRestart()) service.launchStartupTask(SyncthingRunnable.Command.main)
+                listener.onResult(HttpsCertReplaceResult.FAILED, e.message)
+            }
         }
         if (service.currentState != State.DISABLED) {
             service.shutdownToState(State.DISABLED) { continueReset() }
@@ -127,13 +156,21 @@ class HttpsCertManager(private val service: SyncthingService, private val scope:
 
     private fun applyCertChangeWithVerify(certFile: File, keyFile: File,
                                           certBak: File?, keyBak: File?,
+                                          expectedFingerprint: String?,
                                           listener: OnHttpsCertReplaceResultListener) {
+        try {
+            writeBytesAtomic(pendingFile, (expectedFingerprint ?: RESET_MARKER).toByteArray())
+        } catch (e: IOException) {
+            restoreFile(certBak, certFile)
+            restoreFile(keyBak, keyFile)
+            if (service.shouldRunAfterRestart()) service.launchStartupTask(SyncthingRunnable.Command.main)
+            listener.onResult(HttpsCertReplaceResult.FAILED, e.message)
+            return
+        }
         if (service.shouldRunAfterRestart()) {
-            verifyRestartAndRollback(certFile, keyFile, certBak, keyBak, listener)
+            verifyRestartAndRollback(certFile, keyFile, certBak, keyBak, expectedFingerprint, listener)
         } else {
-            // Not currently meant to run; the new files will take effect on next start.
-            deleteQuietly(certBak)
-            deleteQuietly(keyBak)
+            // Retain backups across service/process death until the next actual startup.
             listener.onResult(HttpsCertReplaceResult.SUCCESS_PENDING_START, null)
         }
     }
@@ -145,6 +182,7 @@ class HttpsCertManager(private val service: SyncthingService, private val scope:
      */
     private fun verifyRestartAndRollback(certFile: File, keyFile: File,
                                          certBak: File?, keyBak: File?,
+                                         expectedFingerprint: String?,
                                          listener: OnHttpsCertReplaceResultListener) {
         var resolved = false
         var sawStarting = false
@@ -152,26 +190,33 @@ class HttpsCertManager(private val service: SyncthingService, private val scope:
         var watchdogJob: Job? = null
 
         val finishSuccess = {
-            deleteQuietly(certBak)
-            deleteQuietly(keyBak)
+            deleteQuietly(pendingFile)
+            if (!pendingFile.exists()) {
+                deleteQuietly(certBak)
+                deleteQuietly(keyBak)
+            }
             listener.onResult(HttpsCertReplaceResult.SUCCESS, null)
             Unit
         }
-        val finishFailure = {
-            restoreFile(certBak, certFile)
-            restoreFile(keyBak, keyFile)
-            // Bring the previous, known-good certificate back online.
+        val finishFailure = { detail: String ->
+            // Stop/join before restoring: Go may still be regenerating TLS files.
             val restartWithPreviousCertificate = {
-                service.launchStartupTask(SyncthingRunnable.Command.main)
-                listener.onResult(HttpsCertReplaceResult.FAILED,
-                    "Syncthing did not come online with the new certificate.")
+                val certRestored = restoreFile(certBak, certFile)
+                val keyRestored = restoreFile(keyBak, keyFile)
+                deleteQuietly(pendingFile)
+                if (certRestored && keyRestored && service.shouldRunAfterRestart()) {
+                    service.launchStartupTask(SyncthingRunnable.Command.main)
+                }
+                val message = if (certRestored && keyRestored) detail else "$detail Backup restoration failed; recover the retained backup files."
+                listener.onResult(HttpsCertReplaceResult.FAILED, message)
             }
-            if (service.currentState != State.DISABLED && service.currentState != State.INIT) {
-                service.shutdownToState(State.INIT) { restartWithPreviousCertificate() }
-            } else {
-                restartWithPreviousCertificate()
-            }
+            service.shutdownToState(State.INIT, allowStarting = true) { restartWithPreviousCertificate() }
             Unit
+        }
+
+        val verifyActive = {
+            if (certificateMatches(certFile, expectedFingerprint)) finishSuccess()
+            else finishFailure("Syncthing rejected the supplied certificate.")
         }
 
         verifyListener = OnServiceStateChangeListener { state ->
@@ -191,11 +236,12 @@ class HttpsCertManager(private val service: SyncthingService, private val scope:
             watchdogJob?.cancel()
             // Defer unregister + lifecycle work out of onServiceStateChange's listener iteration.
             scope.launch {
+                yield()
                 service.unregisterOnServiceStateChangeListener(verifyListener!!)
                 if (success) {
-                    finishSuccess()
+                    verifyActive()
                 } else {
-                    finishFailure()
+                    finishFailure("Syncthing did not come online with the new certificate.")
                 }
             }
         }
@@ -211,36 +257,96 @@ class HttpsCertManager(private val service: SyncthingService, private val scope:
             resolved = true
             service.unregisterOnServiceStateChangeListener(verifyListener!!)
             if (service.currentState == State.ACTIVE) {
-                finishSuccess()
+                verifyActive()
             } else {
-                finishFailure()
+                finishFailure("Syncthing did not come online with the new certificate.")
             }
         }
         service.launchStartupTask(SyncthingRunnable.Command.main)
     }
 
-    private fun backupFile(file: File): File? {
-        if (!file.exists()) {
-            return null
-        }
-        val bak = File(file.parentFile, file.name + ".bak")
-        deleteQuietly(bak)
-        if (file.renameTo(bak)) {
-            return bak
-        }
-        Log.w(TAG, "backupFile: Failed to back up " + file.name)
-        return null
+    private fun certificateMatches(file: File, expected: String?): Boolean {
+        val actual = runCatching { CertificateValidator.leafFingerprint(file.readBytes()) }.getOrNull()
+        return actual != null && (expected == null || actual == expected)
     }
 
-    private fun restoreFile(bak: File?, target: File) {
-        if (bak == null || !bak.exists()) {
-            return
-        }
-        deleteQuietly(target)
-        if (!bak.renameTo(target)) {
-            Log.w(TAG, "restoreFile: Failed to restore " + target.name)
+    private fun backupPath(file: File) = File(file.parentFile, file.name + ".noxfold-cert-backup")
+
+    private fun backupFile(file: File): File? {
+        if (!file.exists()) return null
+        val bak = backupPath(file)
+        if (bak.exists() || !file.renameTo(bak)) throw IOException("Failed to back up " + file.name)
+        return bak
+    }
+
+    private fun backupPair(certFile: File, keyFile: File): Pair<File?, File?> {
+        val certBak = backupFile(certFile)
+        return try {
+            certBak to backupFile(keyFile)
+        } catch (e: IOException) {
+            restoreFile(certBak, certFile)
+            throw e
         }
     }
+
+    private fun restoreFile(bak: File?, target: File): Boolean {
+        if (bak == null) return !target.exists() || target.delete()
+        if (!bak.exists() || !bak.renameTo(target)) {
+            Log.e(TAG, "Failed to restore " + target.name + "; retained backup at " + bak.path)
+            return false
+        }
+        return true
+    }
+
+    /** Called after a deferred certificate's next actual core startup. */
+    fun verifyDeferredCertificate(state: State) {
+        if (operationInProgress || !pendingFile.isFile) return
+        if (state == State.STARTING) {
+            deferredWatchdog?.cancel()
+            deferredWatchdog = scope.launch {
+                delay(HTTPS_CERT_VERIFY_TIMEOUT_MS)
+                if (service.currentState == State.STARTING) verifyDeferredCertificate(State.ERROR)
+            }
+            return
+        }
+        if (state == State.DISABLED || state == State.INIT) {
+            deferredWatchdog?.cancel()
+            deferredWatchdog = null
+            return
+        }
+        if (state != State.ACTIVE && state != State.ERROR) return
+        // This may be the watchdog itself; avoid cancelling its rollback continuation.
+        deferredWatchdog = null
+        val expectedMarker = runCatching { pendingFile.readText() }.getOrNull() ?: return
+        val certFile = Constants.getHttpsCertFile(service)
+        val keyFile = Constants.getHttpsKeyFile(service)
+        val certBak = backupPath(certFile).takeIf { it.exists() }
+        val keyBak = backupPath(keyFile).takeIf { it.exists() }
+        if (state == State.ACTIVE && certificateMatches(certFile, expectedMarker.takeUnless { it == RESET_MARKER })) {
+            deleteQuietly(pendingFile)
+            if (!pendingFile.exists()) {
+                deleteQuietly(certBak)
+                deleteQuietly(keyBak)
+            }
+            return
+        }
+        operationInProgress = true
+        val rollback: () -> Unit = {
+            val certRestored = restoreFile(certBak, certFile)
+            val keyRestored = restoreFile(keyBak, keyFile)
+            deleteQuietly(pendingFile)
+            operationInProgress = false
+            Log.w(TAG, "Deferred HTTPS certificate verification failed; rollback success=${certRestored && keyRestored}")
+            if (certRestored && keyRestored && service.shouldRunAfterRestart()) {
+                service.launchStartupTask(SyncthingRunnable.Command.main)
+            }
+        }
+        // Even ERROR can leave the runner alive until shutdown completes.
+        service.shutdownToState(State.INIT, allowStarting = true, onShutdownComplete = rollback)
+    }
+
+    /** A config import replaces the certificate pair; it must not be undone by an older pending change. */
+    fun hasPendingChange(): Boolean = operationInProgress || pendingFile.exists()
 
     private fun deleteQuietly(file: File?) {
         if (file != null && file.exists() && !file.delete()) {
@@ -272,6 +378,7 @@ class HttpsCertManager(private val service: SyncthingService, private val scope:
 
     companion object {
         private const val TAG = "HttpsCertManager"
+        private const val RESET_MARKER = "reset"
 
         /**
          * Backstop timeout for [verifyRestartAndRollback] in case the state machine never reaches

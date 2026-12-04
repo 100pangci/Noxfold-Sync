@@ -85,6 +85,7 @@ class RestApi(
     configListener: OnConfigChangedListener,
     scope: CoroutineScope? = null,
     private val runAsRoot: Boolean = false,
+    private val onConfirmedLocalDiscoveryChanged: (Boolean) -> Unit = {},
 ) {
 
     companion object {
@@ -381,6 +382,10 @@ class RestApi(
             throw RuntimeException("config is null: $configResult")
         }
         Log.d(TAG, "onReloadConfigComplete: Successfully parsed configuration.")
+        val confirmedLocalDiscovery = synchronized(configLock) { config?.options?.localAnnounceEnabled }
+        if (!hasShutdown && confirmedLocalDiscovery != null) {
+            onConfirmedLocalDiscoveryChanged(confirmedLocalDiscovery)
+        }
 
         synchronized(configLock) {
             val logRemoteIgnoredDevices = jsonCodec.encodeToString(config!!.remoteIgnoredDevices)
@@ -1314,7 +1319,7 @@ class RestApi(
         // Check if a folder completed synchronization on the local or a remote device.
         // Plan finisher workloads that need to run after folder completion.
         // They will be offloaded to a separate thread later.
-        var planGetSyncConflictFiles = false
+        var conflictScan: LocalCompletion.ConflictScan? = null
         var planOnFolderSyncCompleted = false
 
         val cacheEntry = localCompletion.getFolderStatus(folderId)
@@ -1322,7 +1327,9 @@ class RestApi(
         val folderIsSyncing = folderStatus.state.contains("sync")
         if (remoteCompletionInfo.completion == 100.0) {
             if (!folderIsSyncing) {
-                planGetSyncConflictFiles = true
+                if (folder.path.isNotEmpty()) {
+                    conflictScan = localCompletion.beginConflictScan(fId, folder.path, folderStatus.sequence)
+                }
 
                 val cachedFolderStatus = cacheEntry.cachedFolderStatus
                 if (cachedFolderStatus.remoteIndexUpdated) {
@@ -1334,34 +1341,39 @@ class RestApi(
 
         // Execute planned workloads.
         if (hasShutdown || executorService.isShutdown) {
+            conflictScan?.let { localCompletion.finishConflictScan(it, null) }
             // We are on the way to shutdown SyncthingNative.
             return
         }
-        if (!planGetSyncConflictFiles && !planOnFolderSyncCompleted) {
+        if (conflictScan == null && !planOnFolderSyncCompleted) {
             // No work to do.
             return
         }
 
-        executorService.execute {
-            if (hasShutdown) {
-                return@execute
-            }
+        try {
+            executorService.execute {
+                if (hasShutdown) {
+                    conflictScan?.let { localCompletion.finishConflictScan(it, null) }
+                    return@execute
+                }
 
-            if (planGetSyncConflictFiles) {
-                // Check for ".sync-conflict-YYYYMMDD-HHMMSS-DEVICEI*" files.
-                localCompletion.setDiscoveredConflictFiles(
-                    folderId,
-                    Util.getSyncConflictFiles(folder.path!!)
-                )
-            }
+                conflictScan?.let { scan ->
+                    val files = try {
+                        Util.getSyncConflictFilesChecked(scan.path)
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Conflict scan failed", e)
+                        null
+                    }
+                    localCompletion.finishConflictScan(scan, files)
+                }
 
-            if (planOnFolderSyncCompleted) {
-                onFolderSyncCompleted(
-                    folder,
-                    folderStatus.state,
-                    deviceId
-                )
+                if (planOnFolderSyncCompleted) {
+                    onFolderSyncCompleted(folder, folderStatus.state, deviceId)
+                }
             }
+        } catch (e: java.util.concurrent.RejectedExecutionException) {
+            conflictScan?.let { localCompletion.finishConflictScan(it, null) }
+            if (!hasShutdown) Log.w(TAG, "Folder completion work rejected", e)
         }
     }
 
