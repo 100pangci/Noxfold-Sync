@@ -9,8 +9,11 @@ import com.nutomic.syncthingandroid.ui.CompositionLocalsHost
 import com.nutomic.syncthingandroid.ui.nav.EditStateStore
 import com.nutomic.syncthingandroid.ui.nav.LocalAppNavigator
 import com.nutomic.syncthingandroid.ui.nav.ResultBus
+import com.nutomic.syncthingandroid.ui.nav.clearEditDraftFile
+import com.nutomic.syncthingandroid.ui.nav.newEditDraftFileId
 import com.nutomic.syncthingandroid.ui.nav.putEditDrafts
 import com.nutomic.syncthingandroid.ui.nav.restoreEditDrafts
+import com.nutomic.syncthingandroid.ui.nav.validEditDraftFileId
 import com.nutomic.syncthingandroid.ui.screens.device.DeviceEditScreen
 import com.nutomic.syncthingandroid.ui.screens.device.DeviceEditStateHolder
 import com.nutomic.syncthingandroid.ui.screens.device.LocalDeviceEditStateStore
@@ -29,6 +32,7 @@ class DeviceActivity : SyncthingActivity() {
     // draft and restore it after process death. Single-screen host: the store
     // holds exactly one draft.
     private val deviceEditStateStore = EditStateStore { DeviceEditStateHolder() }
+    private var deviceDraftFileId = newEditDraftFileId()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -39,8 +43,12 @@ class DeviceActivity : SyncthingActivity() {
         val isCreate = intent.getBooleanExtra(EXTRA_IS_CREATE, false)
         val notificationId = intent.getIntExtra(EXTRA_NOTIFICATION_ID, 0)
 
+        deviceDraftFileId = validEditDraftFileId(
+            savedInstanceState?.getString(STATE_DEVICE_DRAFT_FILE_ID)
+        ) ?: deviceDraftFileId
         savedInstanceState?.restoreEditDrafts(
-            STATE_DEVICE_DRAFT, deviceEditStateStore, ::decodeDeviceDraft,
+            this, STATE_DEVICE_DRAFT, deviceDraftFileId,
+            deviceEditStateStore, ::decodeDeviceDraft,
         )
         // The screen reads exactly this key; drop anything else so a restored
         // draft can never shadow a different edit session.
@@ -69,7 +77,16 @@ class DeviceActivity : SyncthingActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putEditDrafts(STATE_DEVICE_DRAFT, deviceEditStateStore, ::encodeDeviceDraft)
+        outState.putString(STATE_DEVICE_DRAFT_FILE_ID, deviceDraftFileId)
+        outState.putEditDrafts(
+            this, STATE_DEVICE_DRAFT, deviceDraftFileId,
+            deviceEditStateStore, ::encodeDeviceDraft,
+        )
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) clearEditDraftFile(this, deviceDraftFileId)
+        super.onDestroy()
     }
 
     companion object {
@@ -79,5 +96,6 @@ class DeviceActivity : SyncthingActivity() {
         const val EXTRA_IS_CREATE = ".activities.DeviceActivity.IS_CREATE"
 
         private const val STATE_DEVICE_DRAFT = "edit_draft.device"
+        private const val STATE_DEVICE_DRAFT_FILE_ID = "edit_draft.device_file_id"
     }
 }

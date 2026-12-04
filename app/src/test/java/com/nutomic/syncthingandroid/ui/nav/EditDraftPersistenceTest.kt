@@ -1,7 +1,9 @@
 package com.nutomic.syncthingandroid.ui.nav
 
 import android.os.Bundle
+import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -74,18 +76,23 @@ class EditDraftPersistenceTest {
         val store = EditStateStore { Draft("") }
         store.restore(mapOf("edit:f1" to "hello", "create" to ""), { Draft(it) })
 
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val fileId = newEditDraftFileId()
         val outState = Bundle()
-        outState.putEditDrafts("drafts", store) { it.text.ifEmpty { null } }
-        assertEquals(1, outState.getBundle("drafts")?.size())
+        outState.putEditDrafts(context, "drafts", fileId, store) {
+            it.text.ifEmpty { null }
+        }
+        assertNotNull(outState.getString("drafts"))
 
         val restored = EditStateStore { Draft("") }
-        outState.restoreEditDrafts("drafts", restored) { Draft(it) }
+        outState.restoreEditDrafts(context, "drafts", fileId, restored) { Draft(it) }
         assertEquals("hello", restored.stateFor("edit:f1").text)
         assertNull(restored.stateOrNull("create"))
 
-        // Cold start: no saved bundle, store stays empty and the factory applies.
+        // Cold start: no saved file reference, store stays empty and factory applies.
         val cold = EditStateStore { Draft("cold") }
-        Bundle().restoreEditDrafts("drafts", cold) { Draft(it) }
+        Bundle().restoreEditDrafts(context, "drafts", newEditDraftFileId(), cold) { Draft(it) }
         assertEquals("cold", cold.stateFor("edit:f1").text)
+        clearEditDraftFile(context, fileId)
     }
 }

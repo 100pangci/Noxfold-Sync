@@ -9,8 +9,9 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 
 /**
- * Serialized form of an unsaved device-edit draft, kept in the host activity's
- * saved instance state so a process death does not discard the user's input
+ * Serialized form of an unsaved device-edit draft, stored in app-private
+ * storage and referenced by UUID in saved instance state so process death does
+ * not discard the user's input
  * (see [com.nutomic.syncthingandroid.ui.nav.EditStateStore.snapshot] and
  * EditDraftPersistence.kt).
  *
@@ -22,6 +23,7 @@ import kotlinx.serialization.encodeToString
 @Serializable
 internal data class DeviceEditSnapshot(
     val device: Device,
+    val baselineDevice: Device? = null,
     val needsUpdate: Boolean = false,
     val customSyncConditions: Boolean = false,
     val compressionIndex: Int = Compression.METADATA.index,
@@ -33,8 +35,8 @@ internal data class DeviceEditSnapshot(
  * Serialized share/encryption state of one folder in the device editor.
  *
  * Only the fields the share row displays (id/label/path) are kept instead of
- * the whole 45-field Folder model: saved state is binder-parcelled, and a
- * large config would otherwise burn the ~1 MB process budget for nothing.
+ * the whole 45-field Folder model: share rows need no other config data, and
+ * keeping snapshots compact reduces private-file reads and writes.
  * The full live Folder is restored by the editor's first config reload; a
  * restored draft never saves these snapshot objects (see
  * DeviceEditStateHolder.folderStatesLive).
@@ -65,6 +67,7 @@ internal fun encodeDeviceDraft(holder: DeviceEditStateHolder): String? {
     return draftJson.encodeToString(
         DeviceEditSnapshot(
             device = device,
+            baselineDevice = holder.baseDevice,
             needsUpdate = holder.needsUpdate,
             customSyncConditions = holder.customSyncConditions,
             compressionIndex = holder.compressionIndex,
@@ -93,6 +96,7 @@ internal fun decodeDeviceDraft(text: String): DeviceEditStateHolder {
     val snapshot = draftJson.decodeFromString<DeviceEditSnapshot>(text)
     return DeviceEditStateHolder().apply {
         device = snapshot.device
+        baseDevice = snapshot.baselineDevice
         needsUpdate = snapshot.needsUpdate
         customSyncConditions = snapshot.customSyncConditions
         compressionIndex = snapshot.compressionIndex

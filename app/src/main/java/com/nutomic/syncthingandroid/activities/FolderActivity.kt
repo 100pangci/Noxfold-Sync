@@ -8,8 +8,11 @@ import com.nutomic.syncthingandroid.ui.theme.ApplicationTheme
 import com.nutomic.syncthingandroid.ui.CompositionLocalsHost
 import com.nutomic.syncthingandroid.ui.nav.EditStateStore
 import com.nutomic.syncthingandroid.ui.nav.ResultBus
+import com.nutomic.syncthingandroid.ui.nav.clearEditDraftFile
+import com.nutomic.syncthingandroid.ui.nav.newEditDraftFileId
 import com.nutomic.syncthingandroid.ui.nav.putEditDrafts
 import com.nutomic.syncthingandroid.ui.nav.restoreEditDrafts
+import com.nutomic.syncthingandroid.ui.nav.validEditDraftFileId
 import com.nutomic.syncthingandroid.ui.screens.folder.FolderEditScreen
 import com.nutomic.syncthingandroid.ui.screens.folder.FolderEditStateHolder
 import com.nutomic.syncthingandroid.ui.screens.folder.LocalFolderEditStateStore
@@ -28,6 +31,7 @@ class FolderActivity : SyncthingActivity() {
     // draft and restore it after process death. Single-screen host: the store
     // holds exactly one draft.
     private val folderEditStateStore = EditStateStore { FolderEditStateHolder() }
+    private var folderDraftFileId = newEditDraftFileId()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,8 +44,12 @@ class FolderActivity : SyncthingActivity() {
         val notificationId = intent.getIntExtra(EXTRA_NOTIFICATION_ID, 0)
         val receiveEncrypted = intent.getBooleanExtra(EXTRA_RECEIVE_ENCRYPTED, false)
 
+        folderDraftFileId = validEditDraftFileId(
+            savedInstanceState?.getString(STATE_FOLDER_DRAFT_FILE_ID)
+        ) ?: folderDraftFileId
         savedInstanceState?.restoreEditDrafts(
-            STATE_FOLDER_DRAFT, folderEditStateStore, ::decodeFolderDraft,
+            this, STATE_FOLDER_DRAFT, folderDraftFileId,
+            folderEditStateStore, ::decodeFolderDraft,
         )
         // The screen reads exactly this key; drop anything else so a restored
         // draft can never shadow a different edit session.
@@ -72,7 +80,16 @@ class FolderActivity : SyncthingActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putEditDrafts(STATE_FOLDER_DRAFT, folderEditStateStore, ::encodeFolderDraft)
+        outState.putString(STATE_FOLDER_DRAFT_FILE_ID, folderDraftFileId)
+        outState.putEditDrafts(
+            this, STATE_FOLDER_DRAFT, folderDraftFileId,
+            folderEditStateStore, ::encodeFolderDraft,
+        )
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) clearEditDraftFile(this, folderDraftFileId)
+        super.onDestroy()
     }
 
     companion object {
@@ -84,5 +101,6 @@ class FolderActivity : SyncthingActivity() {
         const val EXTRA_RECEIVE_ENCRYPTED = ".activities.FolderActivity.RECEIVE_ENCRYPTED"
 
         private const val STATE_FOLDER_DRAFT = "edit_draft.folder"
+        private const val STATE_FOLDER_DRAFT_FILE_ID = "edit_draft.folder_file_id"
     }
 }

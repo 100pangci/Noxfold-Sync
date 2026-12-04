@@ -13,6 +13,7 @@ import com.nutomic.syncthingandroid.service.SafBridge
 import com.nutomic.syncthingandroid.service.RunConditionEvents
 import com.nutomic.syncthingandroid.R
 import com.nutomic.syncthingandroid.ui.nav.AppNavigator
+import com.nutomic.syncthingandroid.ui.nav.mergeEditedModel
 import com.nutomic.syncthingandroid.util.ConfigRouter
 import com.nutomic.syncthingandroid.util.deepCopy
 import kotlinx.coroutines.CoroutineScope
@@ -35,6 +36,7 @@ internal object FolderEditActions {
         api: RestApi?,
         preferences: SharedPreferences,
         folder: Folder,
+        baseFolder: Folder?,
         folderUri: Uri?,
         needsUpdate: Boolean,
         ignoreListNeedsUpdate: Boolean,
@@ -68,12 +70,11 @@ internal object FolderEditActions {
 
         setSaving(true)
 
-        preferences.edit().putBoolean(
-            Constants.DYN_PREF_OBJECT_FOLDER_RUN_SCRIPT(folder.id),
-            runScript
-        ).apply()
-
         if (isCreate) {
+            preferences.edit().putBoolean(
+                Constants.DYN_PREF_OBJECT_FOLDER_RUN_SCRIPT(folder.id),
+                runScript
+            ).apply()
             Log.v(TAG, "onSave: Adding folder with ID = '" + folder.id + "'")
             val capturedUri = folderUri
             val capturedPath = folder.path
@@ -116,34 +117,88 @@ internal object FolderEditActions {
             return
         }
 
-        Log.v(TAG, "onSave: Updating folder with ID = '" + folder.id + "'")
-        preferences.edit().putBoolean(
-            Constants.DYN_PREF_OBJECT_CUSTOM_SYNC_CONDITIONS(
-                Constants.PREF_OBJECT_PREFIX_FOLDER + folder.id
-            ),
-            customSyncConditions
-        ).apply()
-
-        if (ignoreListNeedsUpdate) {
-            configRouter.postFolderIgnoreList(api, folder, ignoreListText.split("\n").toTypedArray())
+        val baseline = baseFolder
+        if (baseline == null) {
+            // Without the pre-edit model we cannot tell which fields came from
+            // the user and which may have changed on the server while suspended.
+            setSaving(false)
+            Toast.makeText(context, R.string.state_loading, Toast.LENGTH_SHORT).show()
+            return
         }
 
-        // Apply device sharing + encryption passwords.
-        for (state in deviceStates) {
-            val device = state.device
-            if (state.shared) {
-                folder.addDevice(com.nutomic.syncthingandroid.model.SharedWithDevice().apply {
-                    deviceID = device.deviceID
-                    introducedBy = device.introducedBy
-                })
-                folder.getDevice(device.deviceID)?.let { it.encryptionPassword = state.password }
-            } else {
-                folder.removeDevice(device.deviceID)
+        Log.v(TAG, "onSave: Updating folder with ID = '" + folder.id + "'")
+        scope.launch {
+            try {
+                val (latest, liveDevices) = withContext(Dispatchers.IO) {
+                    val latestFolder = configRouter.getFolders(api)
+                        .firstOrNull { it.id == baseline.id }
+                    val needsDeviceLookup = deviceStates.any { it.touched && it.shared }
+                    val devices = if (needsDeviceLookup) {
+                        configRouter.getDevices(api, false)
+                    } else {
+                        emptyList()
+                    }
+                    latestFolder to devices
+                }
+                if (latest == null) {
+                    setSaving(false)
+                    Toast.makeText(context, R.string.state_loading, Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+
+                val merged = mergeEditedModel(
+                    baseline = baseline,
+                    edited = folder,
+                    latest = latest,
+                    preserveLatest = setOf("devices"),
+                )
+                // Only apply rows the user deliberately changed. Untouched
+                // shares come from the just-loaded latest Folder, so additions
+                // made while this editor was suspended are retained.
+                for (state in deviceStates) {
+                    if (!state.touched) continue
+                    if (state.shared) {
+                        val device = liveDevices.firstOrNull {
+                            it.deviceID == state.device.deviceID
+                        } ?: continue
+                        merged.addDevice(com.nutomic.syncthingandroid.model.SharedWithDevice().apply {
+                            deviceID = device.deviceID
+                            introducedBy = device.introducedBy
+                        })
+                        merged.getDevice(device.deviceID)?.let {
+                            it.encryptionPassword = state.password
+                        }
+                    } else {
+                        merged.removeDevice(state.device.deviceID)
+                    }
+                }
+
+                if (ignoreListNeedsUpdate) {
+                    configRouter.postFolderIgnoreList(
+                        api, merged, ignoreListText.split("\n").toTypedArray()
+                    )
+                }
+                configRouter.updateFolder(api, merged)
+                preferences.edit().putBoolean(
+                    Constants.DYN_PREF_OBJECT_FOLDER_RUN_SCRIPT(merged.id),
+                    runScript
+                ).putBoolean(
+                    Constants.DYN_PREF_OBJECT_CUSTOM_SYNC_CONDITIONS(
+                        Constants.PREF_OBJECT_PREFIX_FOLDER + merged.id
+                    ),
+                    customSyncConditions
+                ).apply()
+                setSaving(false)
+                navigator.navigateBack()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                setSaving(false)
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "onSave: Failed to load latest folder config", e)
+                setSaving(false)
+                Toast.makeText(context, R.string.state_loading, Toast.LENGTH_SHORT).show()
             }
         }
-
-        configRouter.updateFolder(api, folder)
-        navigator.navigateBack()
     }
 
     suspend fun delete(

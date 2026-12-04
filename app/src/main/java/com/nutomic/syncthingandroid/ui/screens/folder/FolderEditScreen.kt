@@ -67,6 +67,7 @@ import com.nutomic.syncthingandroid.ui.nav.ResultBus
 import com.nutomic.syncthingandroid.util.ConfigRouter
 import com.nutomic.syncthingandroid.util.ConfigXml
 import com.nutomic.syncthingandroid.util.FileUtils
+import com.nutomic.syncthingandroid.util.deepCopy
 import com.nutomic.syncthingandroid.util.isTelevision
 
 private const val TAG = "FolderEditScreen"
@@ -303,6 +304,7 @@ fun FolderEditScreen(
             api = api,
             preferences = preferences,
             folder = folder,
+            baseFolder = holder.baseFolder,
             folderUri = holder.folderUri,
             needsUpdate = holder.needsUpdate,
             ignoreListNeedsUpdate = holder.ignoreListNeedsUpdate,
@@ -652,6 +654,7 @@ private suspend fun initFolderEditState(
             navigator.navigateBack()
             return
         }
+        holder.baseFolder = deepCopy(found)
         holder.folder = found
     }
     holder.customSyncConditions = if (isCreate) false else preferences.getBoolean(
@@ -805,6 +808,9 @@ private suspend fun resyncCleanDraftFromApi(
     if (!unchanged) {
         holder.folder = live
     }
+    // The clean draft now reflects this live object; future edits should be
+    // diffed against the rebased baseline, not the older config.xml fallback.
+    holder.baseFolder = deepCopy(live)
     holder.folderUri = null
     holder.needsUpdate = false
     // Marks the rules loaded too: this read is what the retry effect waits for.
@@ -846,9 +852,18 @@ private suspend fun refreshDeviceShareStates(
             // device object (name/group may have changed).
             restored.copy(device = device)
         } else {
-            val shared = f.getDevice(device.deviceID) != null
-            val password = f.getDevice(device.deviceID)?.encryptionPassword ?: ""
-            DeviceShareState(device, shared, password)
+            val draftShare = f.getDevice(device.deviceID)
+            val baselineShare = holder.baseFolder?.getDevice(device.deviceID)
+            val shared = draftShare != null
+            val password = draftShare?.encryptionPassword ?: ""
+            val changedBeforeUi = (draftShare == null) != (baselineShare == null) ||
+                draftShare?.encryptionPassword != baselineShare?.encryptionPassword
+            DeviceShareState(
+                device = device,
+                shared = shared,
+                password = password,
+                touched = changedBeforeUi,
+            )
         }
     }
 }

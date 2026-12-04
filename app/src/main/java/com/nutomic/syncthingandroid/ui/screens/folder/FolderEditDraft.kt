@@ -9,8 +9,9 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 
 /**
- * Serialized form of an unsaved folder-edit draft, kept in the host activity's
- * saved instance state so a process death does not discard the user's input
+ * Serialized form of an unsaved folder-edit draft, stored in app-private
+ * storage and referenced by UUID in saved instance state so process death does
+ * not discard the user's input
  * (see [com.nutomic.syncthingandroid.ui.nav.EditStateStore.snapshot] and
  * EditDraftPersistence.kt).
  *
@@ -29,6 +30,7 @@ import kotlinx.serialization.encodeToString
 @Serializable
 internal data class FolderEditSnapshot(
     val folder: Folder,
+    val baselineFolder: Folder? = null,
     val folderUri: String? = null,
     val needsUpdate: Boolean = false,
     val ignoreListNeedsUpdate: Boolean = false,
@@ -43,8 +45,8 @@ internal data class FolderEditSnapshot(
  * Serialized share state of one device in the folder editor.
  *
  * Only the fields the share row displays (id/name/group) are kept instead of
- * the whole Device model: saved state is binder-parcelled, and a large config
- * would otherwise burn the ~1 MB process budget for nothing. The live Device
+ * the whole Device model: share rows need no other config data, and keeping
+ * snapshots compact reduces private-file reads and writes. The live Device
  * objects come back with the editor's first config reload; saving this draft
  * uses the whole Folder object, never these minimal ones.
  */
@@ -77,6 +79,7 @@ internal fun encodeFolderDraft(holder: FolderEditStateHolder): String? {
     return draftJson.encodeToString(
         FolderEditSnapshot(
             folder = folder,
+            baselineFolder = holder.baseFolder,
             folderUri = holder.folderUri?.toString(),
             needsUpdate = holder.needsUpdate,
             ignoreListNeedsUpdate = holder.ignoreListNeedsUpdate,
@@ -109,6 +112,7 @@ internal fun decodeFolderDraft(text: String): FolderEditStateHolder {
     val snapshot = draftJson.decodeFromString<FolderEditSnapshot>(text)
     return FolderEditStateHolder().apply {
         folder = snapshot.folder
+        baseFolder = snapshot.baselineFolder
         folderUri = snapshot.folderUri?.let(Uri::parse)
         needsUpdate = snapshot.needsUpdate
         ignoreListNeedsUpdate = snapshot.ignoreListNeedsUpdate

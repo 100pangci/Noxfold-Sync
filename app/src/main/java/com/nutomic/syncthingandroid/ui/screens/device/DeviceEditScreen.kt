@@ -54,9 +54,11 @@ import com.nutomic.syncthingandroid.ui.dialogs.DeviceIdQrDialog
 import com.nutomic.syncthingandroid.ui.nav.AppRoute
 import com.nutomic.syncthingandroid.ui.nav.EditStateStore
 import com.nutomic.syncthingandroid.ui.nav.LocalAppNavigator
+import com.nutomic.syncthingandroid.ui.nav.mergeEditedModel
 import com.nutomic.syncthingandroid.util.Compression
 import com.nutomic.syncthingandroid.util.ConfigRouter
 import com.nutomic.syncthingandroid.util.ConfigXml
+import com.nutomic.syncthingandroid.util.deepCopy
 import com.nutomic.syncthingandroid.util.isTelevision
 
 import kotlinx.coroutines.Dispatchers
@@ -87,7 +89,10 @@ internal data class FolderShareState(
  */
 internal class DeviceEditStateHolder {
     var device by mutableStateOf<Device?>(null)
+    /** Original config model used to detect only fields this draft changed. */
+    var baseDevice by mutableStateOf<Device?>(null)
     var needsUpdate by mutableStateOf(false)
+    var isSaving by mutableStateOf(false)
     var folderStates by mutableStateOf<List<FolderShareState>>(emptyList())
     var customSyncConditions by mutableStateOf(false)
     var compressionIndex by mutableStateOf(Compression.METADATA.index)
@@ -199,6 +204,7 @@ fun DeviceEditScreen(
         }
         device = d
         syncHolderFromDevice(holder, d, context, isCreate, preferences)
+        holder.baseDevice = if (isCreate) null else deepCopy(d)
         // Everything the saved-instance-state draft needs is populated now; the
         // folder share list rebuilds from the live config below and is not part
         // of the init contract.
@@ -315,7 +321,7 @@ fun DeviceEditScreen(
     // Intercept back only while the draft is dirty: a clean draft lets the event reach
     // NavDisplay so the predictive pop transition (peek of the previous screen) plays,
     // a dirty draft shows the discard dialog instead (no peek, standard UX).
-    BackHandler(enabled = holder.needsUpdate) {
+    BackHandler(enabled = holder.needsUpdate && !holder.isSaving) {
         showDiscardDialog = true
     }
 
@@ -351,34 +357,95 @@ fun DeviceEditScreen(
             Toast.makeText(context, R.string.state_loading, Toast.LENGTH_SHORT).show()
             return
         }
-        // Apply folder sharing + encryption passwords.
-        for (state in holder.folderStates) {
-            val folder = state.folder
-            if (state.shared) {
-                folder.addDevice(d)
-                folder.getDevice(d.deviceID)?.let { it.encryptionPassword = state.password }
-            } else {
-                folder.removeDevice(d.deviceID)
+        if (!isCreate && !holder.needsUpdate && holder.folderStates.none { it.touched }) {
+            navigator.navigateBack()
+            return
+        }
+        if (holder.isSaving) return
+        holder.isSaving = true
+        scope.launch {
+            try {
+                val editedDevice = deepCopy(d)
+                val baseline = holder.baseDevice?.let { deepCopy(it) }
+                val editedFolderStates = holder.folderStates.toList()
+                val customSyncConditions = holder.customSyncConditions
+                val latest = withContext(Dispatchers.IO) {
+                    val latestDevice = if (isCreate) {
+                        null
+                    } else {
+                        val originalId = baseline?.deviceID
+                            ?: throw IllegalStateException("Missing device baseline")
+                        configRouter.getDevices(api, false)
+                            .firstOrNull { it.deviceID == originalId }
+                    }
+                    val latestFolders = if (editedFolderStates.any { it.touched }) {
+                        configRouter.getFolders(api)
+                    } else {
+                        emptyList()
+                    }
+                    latestDevice to latestFolders
+                }
+                val latestDevice = latest.first
+                val latestFolders = latest.second
+                if (!isCreate && latestDevice == null) {
+                    throw IllegalStateException("Current device config is unavailable")
+                }
+                if (!isCreate && baseline == null) {
+                    throw IllegalStateException("Missing device baseline")
+                }
+
+                val mergedDevice = if (isCreate) {
+                    editedDevice
+                } else {
+                    mergeEditedModel(
+                        baseline = baseline!!,
+                        edited = editedDevice,
+                        latest = latestDevice!!,
+                    )
+                }
+                val folderUpdates = editedFolderStates.asSequence()
+                    .filter { it.touched }
+                    .mapNotNull { state ->
+                        val currentFolder = latestFolders.firstOrNull {
+                            it.id == state.folder.id
+                        } ?: return@mapNotNull null
+                        val folder = deepCopy(currentFolder)
+                        if (state.shared) {
+                            folder.addDevice(mergedDevice)
+                            folder.getDevice(mergedDevice.deviceID)?.let {
+                                it.encryptionPassword = state.password
+                            }
+                        } else {
+                            folder.removeDevice(mergedDevice.deviceID)
+                        }
+                        folder
+                    }
+                    .toList()
+
+                // All required live models are loaded before the first write.
+                // A failed/missing read above leaves the editor and draft intact.
+                folderUpdates.forEach { configRouter.updateFolder(api, it) }
+                if (isCreate || holder.needsUpdate) {
+                    configRouter.updateDevice(api, mergedDevice)
+                    if (!isCreate) {
+                        preferences.edit().putBoolean(
+                            Constants.DYN_PREF_OBJECT_CUSTOM_SYNC_CONDITIONS(
+                                Constants.PREF_OBJECT_PREFIX_DEVICE + mergedDevice.deviceID
+                            ),
+                            customSyncConditions
+                        ).apply()
+                    }
+                }
+                holder.isSaving = false
+                navigator.navigateBack()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                holder.isSaving = false
+                throw e
+            } catch (e: Exception) {
+                holder.isSaving = false
+                Toast.makeText(context, R.string.state_loading, Toast.LENGTH_SHORT).show()
             }
-            configRouter.updateFolder(api, folder)
         }
-        if (isCreate) {
-            configRouter.updateDevice(api, d)
-            navigator.navigateBack()
-            return
-        }
-        if (!holder.needsUpdate) {
-            navigator.navigateBack()
-            return
-        }
-        preferences.edit().putBoolean(
-            Constants.DYN_PREF_OBJECT_CUSTOM_SYNC_CONDITIONS(
-                Constants.PREF_OBJECT_PREFIX_DEVICE + d.deviceID
-            ),
-            holder.customSyncConditions
-        ).apply()
-        configRouter.updateDevice(api, d)
-        navigator.navigateBack()
     }
 
     val scanPrompt = stringResource(R.string.scan_qr_code_description)

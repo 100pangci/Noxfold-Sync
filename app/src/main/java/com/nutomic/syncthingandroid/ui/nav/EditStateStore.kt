@@ -22,13 +22,12 @@ package com.nutomic.syncthingandroid.ui.nav
  * arguments by each screen (see folderEditStateKey / deviceEditStateKey).
  *
  * Process death: the map itself is plain memory, so the host activity
- * snapshots every live draft into its saved instance state (see
- * [snapshot] / [restore] and putEditDrafts / restoreEditDrafts in
- * EditDraftPersistence.kt). On restore the drafts are put back before the editors
- * compose, and each editor's one-shot init skips work because its holder is
- * already populated. A draft that fails to encode/decode is dropped and the
- * editor falls back to its normal initialization - persistence is best-effort
- * and must never crash the caller (onSaveInstanceState runs during parcelling).
+ * snapshots every live draft to an atomic app-private file (see [snapshot] /
+ * [restore] and EditDraftPersistence.kt). The saved instance state contains
+ * only a UUID for that file. On restore the drafts are put back before the
+ * editors compose, and each editor's one-shot init skips work because its
+ * holder is already populated. A draft that fails to encode/decode is dropped
+ * and the editor falls back to normal initialization.
  */
 class EditStateStore<T>(private val factory: () -> T) {
 

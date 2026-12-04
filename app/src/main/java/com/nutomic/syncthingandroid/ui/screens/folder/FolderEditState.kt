@@ -13,6 +13,8 @@ import com.nutomic.syncthingandroid.ui.nav.EditStateStore
  */
 internal class FolderEditStateHolder {
     var folder by mutableStateOf<Folder?>(null)
+    /** Original config model used to detect only fields this draft changed. */
+    var baseFolder by mutableStateOf<Folder?>(null)
     var folderUri by mutableStateOf<Uri?>(null)
     var needsUpdate by mutableStateOf(false)
     var ignoreListNeedsUpdate by mutableStateOf(false)

@@ -31,11 +31,10 @@ val prettyJson = Json {
 }
 
 /**
- * Codec for saved-instance-state drafts (see EditDraftPersistence.kt).
- * Unlike [json] it omits fields that already equal their Kotlin default:
- * saved state is a binder-parcelled bundle with a ~1 MB process budget, so
- * drafts (e.g. a device editor holding every folder model) should stay small.
- * Decoding is unaffected because the models declare the same defaults.
+ * Codec for private-file edit drafts (see EditDraftPersistence.kt).
+ * Unlike [json] it omits fields that already equal their Kotlin default,
+ * reducing disk usage and read/write time. Decoding is unaffected because the
+ * models declare the same defaults.
  */
 @OptIn(ExperimentalSerializationApi::class)
 val draftJson = Json {
