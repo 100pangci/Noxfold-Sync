@@ -1,8 +1,8 @@
 package com.nutomic.syncthingandroid.ui.nav
 
 import com.nutomic.syncthingandroid.util.json
-import kotlinx.serialization.encodeToJsonElement
-import kotlinx.serialization.decodeFromJsonElement
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
