@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_network_permission_title">مۆڵەتی تۆڕی ناوخۆیی</string>
+    <string name="local_network_permission_desc">ڕێگە بە دەستگەیشتن بە تۆڕی ناوخۆیی بدە بۆ دۆزینەوەی ئامێرەکان و گواستنەوەی ڕاستەوخۆ. دەتوانیت بەبێ ئەم مۆڵەتە بەردەوام بیت؛ هاوکاتکردن لە ڕێگەی ئینتەرنێتەوە دەکرێت کار بکات. مۆڵەتەکە لە ڕێکخستنەکان → ڕەفتار بگۆڕە.</string>
+</resources>

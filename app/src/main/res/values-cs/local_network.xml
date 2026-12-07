@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_network_permission_title">Oprávnění k místní síti</string>
+    <string name="local_network_permission_desc">Povolte přístup k místní síti pro vyhledávání zařízení a přímé přenosy. Můžete pokračovat i bez něj; synchronizace přes internet může fungovat. Oprávnění změníte v Nastavení → Chování.</string>
+</resources>

@@ -45,6 +45,7 @@ data class OnboardingUiState(
     val hasIgnoreDozePermission: Boolean = false,
     val hasLocationPermission: Boolean = false,
     val hasNotificationPermission: Boolean = false,
+    val hasLocalNetworkPermission: Boolean = true,
     val hasConfig: Boolean = false,
     val isRunningOnTv: Boolean = false,
     val keyGenerationRunning: Boolean = false,
@@ -65,6 +66,16 @@ class OnboardingActivity : ComponentActivity() {
     lateinit var prefs: SharedPreferences
 
     private var uiState by mutableStateOf(OnboardingUiState())
+
+    private val localNetworkPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        refreshPermissionState()
+        if (uiState.hasLocalNetworkPermission) {
+            PermissionUtil.shouldOfferLocalNetworkPermission(this)
+            advanceIfCurrentPage(OnboardingPage.LOCAL_NETWORK_PERMISSION)
+        }
+    }
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -149,6 +160,7 @@ class OnboardingActivity : ComponentActivity() {
         val haveIgnoreDozePermission = haveIgnoreDozePermission()
         val haveLocationPermission = haveLocationPermission()
         val haveNotificationPermission = haveNotificationPermission()
+        val haveLocalNetworkPermission = PermissionUtil.haveLocalNetworkPermission(this)
         val haveConfig = checkForParseableConfig()
 
         // On recreation (e.g. rotation) restore the entire previous UI state so nothing resets,
@@ -169,6 +181,7 @@ class OnboardingActivity : ComponentActivity() {
             hasIgnoreDozePermission = haveIgnoreDozePermission,
             hasLocationPermission = haveLocationPermission,
             hasNotificationPermission = haveNotificationPermission,
+            hasLocalNetworkPermission = haveLocalNetworkPermission,
             hasConfig = haveConfig,
             isRunningOnTv = isRunningOnTv,
             // A key-generation coroutine cannot survive recreation, so never restore it as running.
@@ -179,6 +192,7 @@ class OnboardingActivity : ComponentActivity() {
                 OnboardingPage.STORAGE_PERMISSION.takeUnless { haveStoragePermission },
                 OnboardingPage.BATTERY_OPTIMIZATION.takeUnless { haveIgnoreDozePermission },
                 OnboardingPage.LOCATION_PERMISSION.takeUnless { haveLocationPermission },
+                OnboardingPage.LOCAL_NETWORK_PERMISSION.takeUnless { haveLocalNetworkPermission },
                 OnboardingPage.NOTIFICATION_PERMISSION.takeUnless { haveNotificationPermission },
                 OnboardingPage.KEY_GENERATION.takeUnless { haveConfig },
             ),
@@ -186,6 +200,7 @@ class OnboardingActivity : ComponentActivity() {
             hasIgnoreDozePermission = haveIgnoreDozePermission,
             hasLocationPermission = haveLocationPermission,
             hasNotificationPermission = haveNotificationPermission,
+            hasLocalNetworkPermission = haveLocalNetworkPermission,
             hasConfig = haveConfig,
             isRunningOnTv = isRunningOnTv,
             keyGenerationStatus = getString(R.string.web_gui_creating_key),
@@ -212,6 +227,7 @@ class OnboardingActivity : ComponentActivity() {
                         onFinishOnboarding = ::startApp,
                         onGrantLocationPermission = ::requestLocationPermission,
                         onGrantNotificationPermission = ::requestNotificationPermission,
+                        onGrantLocalNetworkPermission = ::requestLocalNetworkPermission,
                     )
                 }
             }
@@ -255,6 +271,11 @@ class OnboardingActivity : ComponentActivity() {
             !oldState.hasNotificationPermission &&
             uiState.hasNotificationPermission
         ) {
+            advance()
+        } else if (currentPage == OnboardingPage.LOCAL_NETWORK_PERMISSION &&
+            !oldState.hasLocalNetworkPermission && uiState.hasLocalNetworkPermission
+        ) {
+            PermissionUtil.shouldOfferLocalNetworkPermission(this)
             advance()
         }
     }
@@ -315,6 +336,11 @@ class OnboardingActivity : ComponentActivity() {
     }
 
     private fun advance() {
+        if (uiState.pages.getOrNull(uiState.currentPage) == OnboardingPage.LOCAL_NETWORK_PERMISSION &&
+            !uiState.hasLocalNetworkPermission
+        ) {
+            PermissionUtil.markLocalNetworkPermissionOffered(this)
+        }
         val nextPage = uiState.currentPage + 1
         if (nextPage < uiState.pages.size) {
             moveToPage(nextPage)
@@ -337,6 +363,7 @@ class OnboardingActivity : ComponentActivity() {
             hasIgnoreDozePermission = haveIgnoreDozePermission(),
             hasLocationPermission = haveLocationPermission(),
             hasNotificationPermission = haveNotificationPermission(),
+            hasLocalNetworkPermission = PermissionUtil.haveLocalNetworkPermission(this),
             hasConfig = checkForParseableConfig(),
         )
     }
@@ -393,6 +420,16 @@ class OnboardingActivity : ComponentActivity() {
             else -> {
                 coarseLocationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
             }
+        }
+    }
+
+    private fun requestLocalNetworkPermission() {
+        if (!PermissionUtil.requiresLocalNetworkPermission(this)) return
+        if (PermissionUtil.haveLocalNetworkPermission(this)) {
+            refreshPermissionState()
+            advanceIfCurrentPage(OnboardingPage.LOCAL_NETWORK_PERMISSION)
+        } else {
+            localNetworkPermissionLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
         }
     }
 

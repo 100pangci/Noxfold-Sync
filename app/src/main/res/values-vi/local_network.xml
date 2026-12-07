@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_network_permission_title">Quyền truy cập mạng cục bộ</string>
+    <string name="local_network_permission_desc">Cho phép truy cập mạng cục bộ để tìm thiết bị và truyền trực tiếp. Bạn có thể tiếp tục mà không cấp quyền; đồng bộ qua Internet vẫn có thể hoạt động. Đổi quyền trong Cài đặt → Hành vi.</string>
+</resources>

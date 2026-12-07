@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_network_permission_title">הרשאת רשת מקומית</string>
+    <string name="local_network_permission_desc">יש לאפשר גישה לרשת המקומית כדי לגלות מכשירים ולהעביר נתונים ישירות. אפשר להמשיך ללא ההרשאה; סנכרון דרך האינטרנט עשוי להמשיך לפעול. ניתן לשנות את ההרשאה בהגדרות ← התנהגות.</string>
+</resources>

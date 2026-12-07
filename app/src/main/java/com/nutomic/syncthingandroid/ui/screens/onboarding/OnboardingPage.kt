@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import com.nutomic.syncthingandroid.ui.screens.onboarding.pages.BatteryOptimizationPage
 import com.nutomic.syncthingandroid.ui.screens.onboarding.pages.KeyGenerationPage
 import com.nutomic.syncthingandroid.ui.screens.onboarding.pages.LocationPermissionPage
+import com.nutomic.syncthingandroid.ui.screens.onboarding.pages.LocalNetworkPermissionPage
 import com.nutomic.syncthingandroid.ui.screens.onboarding.pages.NotificationPermissionPage
 import com.nutomic.syncthingandroid.ui.screens.onboarding.pages.StoragePermissionPage
 import com.nutomic.syncthingandroid.ui.screens.onboarding.pages.WelcomePage
@@ -18,6 +19,7 @@ enum class OnboardingPage {
     BATTERY_OPTIMIZATION,
     LOCATION_PERMISSION,
     NOTIFICATION_PERMISSION,
+    LOCAL_NETWORK_PERMISSION,
     KEY_GENERATION,
 }
 
@@ -35,6 +37,7 @@ fun OnboardingPage(
     onFinishOnboarding: () -> Unit,
     onGrantLocationPermission: () -> Unit,
     onGrantNotificationPermission: () -> Unit,
+    onGrantLocalNetworkPermission: () -> Unit,
 ) {
     when (page) {
         OnboardingPage.WELCOME -> WelcomePage(
@@ -65,6 +68,14 @@ fun OnboardingPage(
             onBack = onBack,
             onContinue = onContinue,
             onGrantLocationPermission = onGrantLocationPermission,
+        )
+        OnboardingPage.LOCAL_NETWORK_PERMISSION -> LocalNetworkPermissionPage(
+            uiState = uiState,
+            pageIndex = pageIndex,
+            requestTvFocus = requestTvFocus,
+            onBack = onBack,
+            onContinue = onContinue,
+            onGrantLocalNetworkPermission = onGrantLocalNetworkPermission,
         )
         OnboardingPage.NOTIFICATION_PERMISSION -> NotificationPermissionPage(
             uiState = uiState,

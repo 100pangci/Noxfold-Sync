@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_network_permission_title">Permisiune pentru rețeaua locală</string>
+    <string name="local_network_permission_desc">Permiteți accesul la rețeaua locală pentru descoperirea dispozitivelor și transferuri directe. Puteți continua fără permisiune; sincronizarea prin internet poate funcționa în continuare. Schimbați permisiunea în Setări → Comportament.</string>
+</resources>

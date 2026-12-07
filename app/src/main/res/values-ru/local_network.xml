@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_network_permission_title">Разрешение на доступ к локальной сети</string>
+    <string name="local_network_permission_desc">Разрешите доступ к локальной сети для обнаружения устройств и прямой передачи данных. Можно продолжить без разрешения; синхронизация через интернет может работать. Измените разрешение в Настройки → Поведение.</string>
+</resources>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_network_permission_title">إذن الشبكة المحلية</string>
+    <string name="local_network_permission_desc">اسمح بالوصول إلى الشبكة المحلية لاكتشاف الأجهزة والنقل المباشر. يمكنك المتابعة من دونه؛ يمكن أن تستمر المزامنة عبر الإنترنت. يمكنك تغيير الإذن في الإعدادات ← السلوك.</string>
+</resources>

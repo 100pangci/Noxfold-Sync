@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_network_permission_title">Άδεια τοπικού δικτύου</string>
+    <string name="local_network_permission_desc">Επιτρέψτε την πρόσβαση στο τοπικό δίκτυο για εντοπισμό συσκευών και απευθείας μεταφορές. Μπορείτε να συνεχίσετε χωρίς αυτήν· ο συγχρονισμός μέσω διαδικτύου μπορεί να λειτουργεί. Αλλάξτε την άδεια στις Ρυθμίσεις → Συμπεριφορά.</string>
+</resources>

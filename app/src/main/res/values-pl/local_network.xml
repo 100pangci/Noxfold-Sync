@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_network_permission_title">Uprawnienie do sieci lokalnej</string>
+    <string name="local_network_permission_desc">Zezwól na dostęp do sieci lokalnej w celu wykrywania urządzeń i bezpośredniego przesyłania danych. Możesz kontynuować bez zezwolenia; synchronizacja przez internet może nadal działać. Zmień uprawnienie w Ustawienia → Zachowanie.</string>
+</resources>

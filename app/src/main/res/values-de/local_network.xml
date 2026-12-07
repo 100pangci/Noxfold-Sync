@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_network_permission_title">Berechtigung für das lokale Netzwerk</string>
+    <string name="local_network_permission_desc">Erlaube den Zugriff auf das lokale Netzwerk für die Gerätesuche und direkte Übertragungen. Du kannst ohne diese Berechtigung fortfahren; die Synchronisierung über das Internet kann weiterhin funktionieren. Ändere die Berechtigung unter Einstellungen → Verhalten.</string>
+</resources>

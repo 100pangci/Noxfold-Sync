@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_network_permission_title">Permiso de red local</string>
+    <string name="local_network_permission_desc">Permite el acceso a la red local para descubrir dispositivos y realizar transferencias directas. Puedes continuar sin él; la sincronización por Internet puede seguir funcionando. Cambia el permiso en Ajustes → Comportamiento.</string>
+</resources>

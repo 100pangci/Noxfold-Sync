@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_network_permission_title">局域网访问权限</string>
+    <string name="local_network_permission_desc">允许访问局域网，以发现设备并直接传输文件。你也可以不授权并继续使用，通过互联网同步仍可能正常工作。可在设置 → 行为中修改此权限。</string>
+</resources>

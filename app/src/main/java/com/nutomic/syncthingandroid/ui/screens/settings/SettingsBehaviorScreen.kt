@@ -18,9 +18,11 @@ import com.nutomic.syncthingandroid.R
 import com.nutomic.syncthingandroid.service.Constants
 import com.nutomic.syncthingandroid.service.SyncthingService
 import com.nutomic.syncthingandroid.util.RootAccess
+import com.nutomic.syncthingandroid.util.PermissionUtil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import me.zhanghai.compose.preference.Preference
 import me.zhanghai.compose.preference.SwitchPreference
 import me.zhanghai.compose.preference.rememberPreferenceState
 
@@ -35,6 +37,7 @@ fun EntryProviderScope<SettingsRoute>.settingsBehaviorEntry() {
 @Composable
 fun SettingsBehaviorScreen() {
 
+    val context = LocalContext.current
     val autoStart = rememberPreferenceState(Constants.PREF_START_SERVICE_ON_BOOT, false)
     val broadcast = rememberPreferenceState(Constants.PREF_BROADCAST_SERVICE_CONTROL, false)
     val hideFromRecents = rememberPreferenceState(Constants.PREF_HIDE_FROM_RECENTS, false)
@@ -70,6 +73,15 @@ fun SettingsBehaviorScreen() {
                 summary = { Text(stringResource(R.string.hide_from_recents_summary)) },
                 state = hideFromRecents,
             )
+        }
+        if (PermissionUtil.requiresLocalNetworkPermission(context)) {
+            item {
+                Preference(
+                    title = { Text(stringResource(R.string.local_network_permission_title)) },
+                    summary = { Text(stringResource(R.string.local_network_permission_desc)) },
+                    onClick = { PermissionUtil.openAppPermissionSettings(context) },
+                )
+            }
         }
         item {
             RootModePreference()

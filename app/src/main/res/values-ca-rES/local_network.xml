@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_network_permission_title">Permís de xarxa local</string>
+    <string name="local_network_permission_desc">Permet l’accés a la xarxa local per descobrir dispositius i fer transferències directes. Pots continuar sense el permís; la sincronització per Internet pot funcionar. Canvia’l a Configuració → Comportament.</string>
+</resources>

@@ -21,6 +21,7 @@ fun OnboardingScreen(
     onFinishOnboarding: () -> Unit,
     onGrantLocationPermission: () -> Unit,
     onGrantNotificationPermission: () -> Unit,
+    onGrantLocalNetworkPermission: () -> Unit,
 ) {
     val pagerState = rememberPagerState(pageCount = { uiState.pages.size })
 
@@ -48,6 +49,7 @@ fun OnboardingScreen(
             onFinishOnboarding = onFinishOnboarding,
             onGrantLocationPermission = onGrantLocationPermission,
             onGrantNotificationPermission = onGrantNotificationPermission,
+            onGrantLocalNetworkPermission = onGrantLocalNetworkPermission,
         )
     }
 }

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_network_permission_title">Machtiging voor lokaal netwerk</string>
+    <string name="local_network_permission_desc">Sta toegang tot het lokale netwerk toe om apparaten te vinden en rechtstreeks bestanden over te dragen. Je kunt zonder toestemming doorgaan; synchronisatie via internet kan blijven werken. Wijzig de machtiging via Instellingen → Gedrag.</string>
+</resources>

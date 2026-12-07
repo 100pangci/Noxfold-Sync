@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_network_permission_title">Lokal şəbəkə icazəsi</string>
+    <string name="local_network_permission_desc">Cihazları aşkar etmək və yerli şəbəkədə birbaşa ötürmək üçün icazə verin. İcazəsiz davam edə bilərsiniz; internet üzərindən sinxronizasiya işləyə bilər. İcazəni Parametrlər → Davranış bölməsində dəyişə bilərsiniz.</string>
+</resources>
