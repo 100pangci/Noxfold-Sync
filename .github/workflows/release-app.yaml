@@ -22,7 +22,9 @@ jobs:
   prepare:
     name: Resolve release target
     # Only an explicit release commit on main may publish automatically.
-    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/') || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release: publish v'))
+    if: >-
+      github.event_name != 'push' || startsWith(github.ref, 'refs/tags/') ||
+      (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release: publish v'))
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.target.outputs.tag }}
