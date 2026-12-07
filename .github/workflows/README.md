@@ -4,10 +4,10 @@
 |---|---|---|
 | `build-app.yaml` | push to `main`, PRs, manual | Debug build (lint + assemble) signed with the public debug keystore. Use it to grab an installable debug APK from the artifacts. |
 | `build-signed-release.yaml` | push to `main`, manual | Release build + signing. Produces installable, signed release APKs on every push to `main`. |
-| `release-app.yaml` | push tag `v*`, manual | Full release pipeline: Release build → sign → draft GitHub Release with all APKs attached. Supports `-rc.` tags (marked as pre-release). |
+| `release-app.yaml` | push to `main` with explicit release subject, push tag `v*`, manual | Full release pipeline: build → sign → attest → upload APKs. Explicit stable release commits publish automatically; existing tag/manual runs create drafts, including RC tags. |
 | `common-build.yaml` | reusable | Build/lint helper (`buildNative` + `lint*` + `assemble*`), with Gradle/Go/SDK/native-libs caching. |
 | `common-sign.yaml` | reusable | APK signing helper. |
-| `update-syncthing-submodule.yaml` | weekly, manual | Bumps the Syncthing submodule to the latest upstream release and opens a PR with the version bump. |
+| `update-syncthing-submodule.yaml` | weekly, manual | Follows stable Syncthing releases only; commits the version bump, tags it and dispatches the release workflow. |
 | `update-go-version.yaml` | monthly, manual | Bumps the pinned Go toolchain version and opens a PR. |
 | `lock-threads.yml`, `recycle-runs.yml`, `copilot-setup-steps.yml` | inherited | Upstream-only housekeeping; they no-op outside the original repository. |
 
@@ -34,6 +34,16 @@ Release signing is always configured:
    installing a new build.
 
 ## Releasing
+
+### Explicit automatic stable publication
+
+1. Update `version-name` and `version-code` in `gradle/libs.versions.toml` and the bilingual release notes in `app/src/main/play/release-notes/en-US/default.txt`.
+2. Push a commit to `main` with the exact subject `release: publish vX.Y.Z.B` (for example `release: publish v2.1.7.2`). The same commit is built, signed and attested; the workflow validates version metadata and requires the stable signing secrets.
+3. After APKs are built and signed, the workflow creates the matching tag, uploads the APKs to a draft, then publishes it. Existing published releases and tags pointing to a different commit are never overwritten. Ordinary commits do not publish anything.
+
+This path works through the GitHub API or web editor without a local environment or PAT. A failed run can be retried from Actions; inspect any existing draft or tag before retrying. Do not use the release subject for experimental changes.
+
+### Traditional tag-based draft
 
 ```bash
 # 1. Bump version in gradle/libs.versions.toml (version-name / version-code must match)
