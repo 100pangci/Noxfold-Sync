@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_network_permission_title">Paikallisverkon käyttöoikeus</string>
+    <string name="local_network_permission_desc">Salli paikallisverkon käyttö laitteiden löytämistä ja suoria siirtoja varten. Voit jatkaa ilman lupaa; synkronointi internetin kautta voi edelleen toimia. Muuta lupaa kohdassa Asetukset → Toiminta.</string>
+</resources>

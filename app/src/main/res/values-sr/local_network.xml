@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_network_permission_title">Дозвола за локалну мрежу</string>
+    <string name="local_network_permission_desc">Дозволите приступ локалној мрежи за откривање уређаја и директан пренос. Можете наставити без дозволе; синхронизација преко интернета може радити. Промените дозволу у Подешавања → Понашање.</string>
+</resources>

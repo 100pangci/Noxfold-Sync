@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_network_permission_title">Tilladelse til lokalt netværk</string>
+    <string name="local_network_permission_desc">Tillad adgang til det lokale netværk for at finde enheder og overføre direkte. Du kan fortsætte uden tilladelsen; synkronisering via internettet kan stadig fungere. Skift tilladelsen i Indstillinger → Adfærd.</string>
+</resources>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_network_permission_title">Autorisation du réseau local</string>
+    <string name="local_network_permission_desc">Autorisez l’accès au réseau local pour détecter les appareils et effectuer des transferts directs. Vous pouvez continuer sans cette autorisation ; la synchronisation par Internet peut fonctionner. Modifiez l’autorisation dans Paramètres → Comportement.</string>
+</resources>

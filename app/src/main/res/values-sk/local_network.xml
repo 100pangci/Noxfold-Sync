@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_network_permission_title">Povolenie miestnej siete</string>
+    <string name="local_network_permission_desc">Povoľte prístup k miestnej sieti na vyhľadávanie zariadení a priame prenosy. Môžete pokračovať bez povolenia; synchronizácia cez internet môže fungovať. Povolenie zmeníte v Nastavenia → Správanie.</string>
+</resources>

@@ -1,5 +1,6 @@
 package com.nutomic.syncthingandroid.activities
 
+import android.Manifest
 import android.content.ComponentName
 import android.content.Intent
 import android.content.SharedPreferences
@@ -8,6 +9,10 @@ import android.os.IBinder
 import android.util.Log
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.navigation3.ListDetailSceneStrategy
 import androidx.compose.runtime.getValue
@@ -94,6 +99,36 @@ class MainActivity : SyncthingActivity(), OnServiceStateChangeListener {
 
     private var serviceState by mutableStateOf(SyncthingService.State.INIT)
     private val resultBus = ResultBus()
+    private var showLocalNetworkPermissionDialog by mutableStateOf(false)
+    private var lastLocalNetworkGrant: Boolean? = null
+
+    private val localNetworkPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        refreshLocalNetworkPermission()
+    }
+
+    private fun refreshLocalNetworkPermission() {
+        if (!PermissionUtil.requiresLocalNetworkPermission(this)) return
+        val granted = PermissionUtil.haveLocalNetworkPermission(this)
+        if (granted && lastLocalNetworkGrant == false) {
+            // Recreate sockets which may have failed to bind while access was denied.
+            startForegroundService(Intent(this, SyncthingService::class.java)
+                .setAction(SyncthingService.ACTION_RESTART))
+        }
+        lastLocalNetworkGrant = granted
+        if (granted) {
+            showLocalNetworkPermissionDialog = false
+            PermissionUtil.shouldOfferLocalNetworkPermission(this)
+        } else if (PermissionUtil.shouldOfferLocalNetworkPermission(this)) {
+            showLocalNetworkPermissionDialog = true
+        }
+    }
+
+    private fun dismissLocalNetworkPermissionDialog() {
+        showLocalNetworkPermissionDialog = false
+        PermissionUtil.markLocalNetworkPermissionOffered(this)
+    }
 
     // Edit drafts live outside NavDisplay so covered entries keep them; they are
     // activity fields (not remember {}) so onSaveInstanceState can snapshot them
@@ -331,6 +366,24 @@ class MainActivity : SyncthingActivity(), OnServiceStateChangeListener {
                     }
                     com.nutomic.syncthingandroid.ui.dialogs.MainActivityDialogsHost()
                 }
+                if (showLocalNetworkPermissionDialog) {
+                    AlertDialog(
+                        onDismissRequest = ::dismissLocalNetworkPermissionDialog,
+                        title = { Text(stringResource(R.string.local_network_permission_title)) },
+                        text = { Text(stringResource(R.string.local_network_permission_desc)) },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                dismissLocalNetworkPermissionDialog()
+                                localNetworkPermissionLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+                            }) { Text(stringResource(R.string.grant_permission)) }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = ::dismissLocalNetworkPermissionDialog) {
+                                Text(stringResource(android.R.string.cancel))
+                            }
+                        },
+                    )
+                }
                 pendingHomeAction.value?.let { action ->
                     ConfirmDialog(
                         message = stringResource(R.string.dialog_discard_changes),
@@ -383,6 +436,7 @@ class MainActivity : SyncthingActivity(), OnServiceStateChangeListener {
             finish()
             return
         }
+        if (!isFinishing) refreshLocalNetworkPermission()
         // Evaluate run conditions to detect changes made to the metered wifi flags.
         service?.evaluateRunConditions()
     }

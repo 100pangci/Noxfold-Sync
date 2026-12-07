@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_network_permission_title">ローカルネットワークの権限</string>
+    <string name="local_network_permission_desc">デバイスの検出と LAN 内の直接転送を行うには、ローカルネットワークへのアクセスを許可してください。許可せずに続行することもでき、インターネット経由の同期は引き続き利用できる場合があります。設定 → 動作で権限を変更できます。</string>
+</resources>

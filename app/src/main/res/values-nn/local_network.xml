@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_network_permission_title">Løyve til lokalt nettverk</string>
+    <string name="local_network_permission_desc">Tillat tilgang til det lokale nettverket for å finna einingar og overføra direkte. Du kan halda fram utan løyvet; synkronisering via internett kan framleis fungera. Endra løyvet i Innstillingar → Åtferd.</string>
+</resources>

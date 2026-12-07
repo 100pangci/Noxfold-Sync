@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_network_permission_title">Autorizzazione rete locale</string>
+    <string name="local_network_permission_desc">Consenti l’accesso alla rete locale per rilevare i dispositivi e trasferire dati direttamente. Puoi continuare senza autorizzazione; la sincronizzazione via Internet può funzionare. Modifica l’autorizzazione in Impostazioni → Comportamento.</string>
+</resources>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_network_permission_title">Helyi hálózati engedély</string>
+    <string name="local_network_permission_desc">Engedélyezze a helyi hálózat elérését az eszközök felderítéséhez és a közvetlen átvitelhez. Engedély nélkül is folytathatja; az internetes szinkronizálás működhet. Az engedély a Beállítások → Viselkedés menüben módosítható.</string>
+</resources>

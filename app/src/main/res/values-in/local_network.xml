@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_network_permission_title">Izin jaringan lokal</string>
+    <string name="local_network_permission_desc">Izinkan akses jaringan lokal untuk menemukan perangkat dan transfer langsung. Anda dapat melanjutkan tanpa izin; sinkronisasi melalui internet masih dapat berfungsi. Ubah izin di Pengaturan → Perilaku.</string>
+</resources>

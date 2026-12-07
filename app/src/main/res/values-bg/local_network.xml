@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_network_permission_title">Разрешение за локална мрежа</string>
+    <string name="local_network_permission_desc">Разрешете достъп до локалната мрежа за откриване на устройства и директен обмен. Можете да продължите без него; синхронизирането през интернет може да работи. Променете разрешението в Настройки → Поведение.</string>
+</resources>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_network_permission_title">Local network permission</string>
+    <string name="local_network_permission_desc">Allow local network access for device discovery and direct LAN transfers. You may continue without it; internet synchronization can still work. You can change this permission in Settings → Behavior.</string>
+</resources>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_network_permission_title">Дазвол лакальнай сеткі</string>
+    <string name="local_network_permission_desc">Дазвольце доступ да лакальнай сеткі для выяўлення прылад і прамой перадачы. Можна працягнуць без дазволу; сінхранізацыя праз інтэрнэт можа працаваць. Змяніць дазвол можна ў Наладах → Паводзіны.</string>
+</resources>

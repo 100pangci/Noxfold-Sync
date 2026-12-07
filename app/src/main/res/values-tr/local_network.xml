@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_network_permission_title">Yerel ağ izni</string>
+    <string name="local_network_permission_desc">Cihazları keşfetmek ve doğrudan veri aktarmak için yerel ağ erişimine izin verin. İzin vermeden devam edebilirsiniz; internet üzerinden eşitleme çalışmaya devam edebilir. İzni Ayarlar → Davranış bölümünden değiştirin.</string>
+</resources>

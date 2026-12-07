@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_network_permission_title">Дозвіл локальної мережі</string>
+    <string name="local_network_permission_desc">Дозвольте доступ до локальної мережі для виявлення пристроїв і прямого передавання. Можна продовжити без дозволу; синхронізація через інтернет може працювати. Змініть дозвіл у Налаштування → Поведінка.</string>
+</resources>

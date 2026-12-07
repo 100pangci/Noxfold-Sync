@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_network_permission_title">區域網路存取權限</string>
+    <string name="local_network_permission_desc">允許存取區域網路，以探索裝置並直接傳輸檔案。你也可以不授權並繼續使用，透過網際網路同步仍可能正常運作。可在設定 → 行為中修改此權限。</string>
+</resources>

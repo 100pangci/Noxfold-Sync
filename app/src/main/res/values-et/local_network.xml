@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_network_permission_title">Kohaliku võrgu luba</string>
+    <string name="local_network_permission_desc">Luba juurdepääs kohalikule võrgule seadmete leidmiseks ja otseedastuseks. Võid jätkata ka ilma loata; interneti kaudu sünkroonimine võib toimida. Muuda luba seadetes → Käitumine.</string>
+</resources>

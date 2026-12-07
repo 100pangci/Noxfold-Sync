@@ -23,6 +23,44 @@ object PermissionUtil {
 
     private const val TAG = "PermissionUtil"
 
+    fun requiresLocalNetworkPermission(context: Context): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN &&
+            context.applicationInfo.targetSdkVersion >= Build.VERSION_CODES.CINNAMON_BUN
+
+    fun haveLocalNetworkPermission(context: Context): Boolean =
+        !requiresLocalNetworkPermission(context) ||
+            ContextCompat.checkSelfPermission(
+                context, Manifest.permission.ACCESS_LOCAL_NETWORK,
+            ) == PackageManager.PERMISSION_GRANTED
+
+    // A denied request is optional: remote synchronization can still work.
+    // Re-offer after a previously observed grant is revoked, but not every launch.
+    private const val LOCAL_NETWORK_PROMPTED = "local_network_permission_prompted"
+
+    fun shouldOfferLocalNetworkPermission(context: Context): Boolean {
+        if (!requiresLocalNetworkPermission(context)) return false
+        val prefs = context.getSharedPreferences("runtime_permission_prompts", Context.MODE_PRIVATE)
+        if (haveLocalNetworkPermission(context)) {
+            if (prefs.contains(LOCAL_NETWORK_PROMPTED)) {
+                prefs.edit().remove(LOCAL_NETWORK_PROMPTED).apply()
+            }
+            return false
+        }
+        return !prefs.getBoolean(LOCAL_NETWORK_PROMPTED, false)
+    }
+
+    fun markLocalNetworkPermissionOffered(context: Context) {
+        context.getSharedPreferences("runtime_permission_prompts", Context.MODE_PRIVATE)
+            .edit().putBoolean(LOCAL_NETWORK_PROMPTED, true).apply()
+    }
+
+    fun openAppPermissionSettings(context: Context) {
+        context.startActivity(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.packageName))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }
+
     fun haveStoragePermission(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             val permissionState = ContextCompat.checkSelfPermission(
