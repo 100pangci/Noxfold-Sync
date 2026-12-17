@@ -1,12 +1,20 @@
 # Noxfold-Sync
 
-[English](README.md) | 简体中文
+<a name="project-top"></a>
+
+<p align="center"><img src=".github/readme-banner.svg" width="100%" alt="Android / Syncthing — Keep your folders in sync"></p>
+
+<p align="center"><a href="README.md">English</a> · <strong>简体中文</strong></p>
+
+<p align="center"><a href="#guide-3">下载</a> &nbsp; · &nbsp; <a href="#guide-1">Showcase</a> &nbsp; · &nbsp; <a href="#guide-4">已知限制</a></p>
 
 [![License: MPLv2](https://img.shields.io/badge/License-MPLv2-blue.svg)](https://opensource.org/licenses/MPL-2.0)
 [![Build App](https://github.com/100pangci/Noxfold-Sync/actions/workflows/build-app.yaml/badge.svg)](https://github.com/100pangci/Noxfold-Sync/actions/workflows/build-app.yaml)
 [![Release](https://img.shields.io/github/v/release/100pangci/Noxfold-Sync)](https://github.com/100pangci/Noxfold-Sync/releases/latest)
 
 [Syncthing](https://github.com/syncthing/syncthing) 的 Android 封装。Syncthing 核心以 Go 编写，打包为 `libsyncthingnative.so`、由前台服务以子进程方式拉起运行，上层提供原生 Android 界面，无需 ROOT 即可在多台设备间私密、去中心化地同步文件。
+
+<a name="guide-1"></a>
 
 ## Showcase
 
@@ -46,6 +54,8 @@
 - release 构建开启 R8 + 资源压缩，原生产物剥离符号：arm64 APK 从约 31 MB 降到约 16 MB（universal 约 65 MB → 50 MB）
 - CI 完整接管：自动构建 debug / release 并签名
 
+<a name="guide-3"></a>
+
 ## 下载
 
 前往 [Releases](https://github.com/100pangci/Noxfold-Sync/releases/latest) 下载 APK，或使用 [Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium%3A%2F%2Fapp%2F%7B%22id%22%3A%22com.github.ywpc05.syncthingfork%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2F100pangci%2FNoxfold-Sync%22%2C%22author%22%3A%22100pangci%22%2C%22name%22%3A%22Noxfold-Sync%22%2C%22preferredApkIndex%22%3A0%2C%22additionalSettings%22%3A%22%7B%5C%22verifyLatestTag%5C%22%3Atrue%7D%22%2C%22overrideSource%22%3Anull%7D) 订阅更新。
@@ -61,6 +71,8 @@ apksigner verify --print-certs app-*.apk
 ```
 
 证书指纹在各版本间应保持不变；若发生变化请视为可疑并上报。Obtainium 用户可额外开启 `verifyLatestTag`（上方订阅链接已默认带上）。
+
+<a name="guide-4"></a>
 
 ## 已知限制
 
@@ -116,3 +128,7 @@ python3 scripts/install_minimum_android_sdk_prerequisites.py
 ## 许可证
 
 [MPLv2](LICENSE)
+
+---
+
+<p align="center"><a href="https://github.com/100pangci">100pangci</a> &nbsp; · &nbsp; <a href="#project-top">↑ Noxfold-Sync</a></p>

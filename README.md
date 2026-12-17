@@ -1,12 +1,20 @@
 # Noxfold-Sync
 
-English | [简体中文](README_zh-CN.md)
+<a name="project-top"></a>
+
+<p align="center"><img src=".github/readme-banner.svg" width="100%" alt="Android / Syncthing — Keep your folders in sync"></p>
+
+<p align="center"><strong>English</strong> · <a href="README_zh-CN.md">简体中文</a></p>
+
+<p align="center"><a href="#guide-3">Download</a> &nbsp; · &nbsp; <a href="#guide-1">Showcase</a> &nbsp; · &nbsp; <a href="#guide-4">Known limitations</a></p>
 
 [![License: MPLv2](https://img.shields.io/badge/License-MPLv2-blue.svg)](https://opensource.org/licenses/MPL-2.0)
 [![Build App](https://github.com/100pangci/Noxfold-Sync/actions/workflows/build-app.yaml/badge.svg)](https://github.com/100pangci/Noxfold-Sync/actions/workflows/build-app.yaml)
 [![Release](https://img.shields.io/github/v/release/100pangci/Noxfold-Sync)](https://github.com/100pangci/Noxfold-Sync/releases/latest)
 
 An Android wrapper for [Syncthing](https://github.com/syncthing/syncthing). The Syncthing core, written in Go, is packaged as `libsyncthingnative.so` and executed as a child process managed by a foreground service, with a native Android UI on top — private, decentralized file syncing across devices, no root required.
+
+<a name="guide-1"></a>
 
 ## Showcase
 
@@ -46,6 +54,8 @@ An intensive rewrite on top of [researchxxl/Syncthing-Fork](https://github.com/r
 - Release builds run R8 with resource shrinking and symbol-stripped native cores: the arm64 APK shrinks from ~31 MB to ~16 MB (universal ~65 MB to ~50 MB)
 - CI fully takes over: automated debug / release builds with signing
 
+<a name="guide-3"></a>
+
 ## Download
 
 Grab an APK from [Releases](https://github.com/100pangci/Noxfold-Sync/releases/latest), or subscribe via [Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium%3A%2F%2Fapp%2F%7B%22id%22%3A%22com.github.ywpc05.syncthingfork%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2F100pangci%2FNoxfold-Sync%22%2C%22author%22%3A%22100pangci%22%2C%22name%22%3A%22Noxfold-Sync%22%2C%22preferredApkIndex%22%3A0%2C%22additionalSettings%22%3A%22%7B%5C%22verifyLatestTag%5C%22%3Atrue%7D%22%2C%22overrideSource%22%3Anull%7D).
@@ -61,6 +71,8 @@ apksigner verify --print-certs app-*.apk
 ```
 
 The certificate fingerprint should stay constant across releases. If it ever changes, treat the build as suspect and report it. Obtainium users can additionally enable `verifyLatestTag` (already set in the subscribe link above).
+
+<a name="guide-4"></a>
 
 ## Known limitations
 
@@ -116,3 +128,7 @@ See [privacy-policy.md](privacy-policy.md).
 ## License
 
 [MPLv2](LICENSE)
+
+---
+
+<p align="center"><a href="https://github.com/100pangci">100pangci</a> &nbsp; · &nbsp; <a href="#project-top">↑ Noxfold-Sync</a></p>
