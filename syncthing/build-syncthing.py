@@ -1,6 +1,9 @@
 from __future__ import print_function
+import hashlib
+import json
 import os
 import os.path
+from pathlib import Path
 import platform
 import re
 import shutil
@@ -283,6 +286,60 @@ def write_file(fullfn, text):
         hFile.write(text + '\n')
 
 
+def native_cache_key(commit):
+    # The same upstream commit may have been built without our Android fixes.
+    digest = hashlib.sha256(Path(__file__).read_bytes())
+    for source in sorted(watcher_dir.glob('*.go')):
+        digest.update(source.name.encode())
+        digest.update(source.read_bytes())
+    return commit + '-' + digest.hexdigest()[:16]
+
+
+def prepare_watcher(go, env):
+    # Go prohibits overlays inside GOMODCACHE. Use a private copy of the
+    # pinned notify module and an alternate modfile, leaving both upstream
+    # checkouts and the shared module cache untouched.
+    core = Path(syncthing_dir)
+    build = Path(module_dir) / 'build' / 'watcher'
+    build.mkdir(parents=True, exist_ok=True)
+    module = 'github.com/syncthing/notify'
+    info = json.loads(subprocess.check_output(
+        [go, 'mod', 'download', '-json', module], cwd=core, env=env))
+    notify = build / 'notify'
+    if notify.exists():
+        shutil.rmtree(notify)
+    # Copy source files without inheriting read-only module directory modes.
+    notify.mkdir()
+    for src in Path(info['Dir']).iterdir():
+        if src.is_file() and not src.name.endswith('_test.go'):
+            shutil.copyfile(src, notify / src.name)
+    for name in ('emulated.go', 'emulated_test.go'):
+        shutil.copyfile(watcher_dir / name, notify / name)
+
+    util = notify / 'util.go'
+    source = util.read_text(encoding='utf-8')
+    lookup = 'fi, err := os.Lstat(p[:i])'
+    if source.count(lookup) != 1:
+        raise RuntimeError('notify canonical path walk changed; review Android watcher fix')
+    util.write_text(source.replace(lookup, lookup + '''
+\t\tif err != nil && skipAndroidParent(p, err) {
+\t\t\tcontinue
+\t\t}'''), encoding='utf-8')
+
+    modfile = build / 'watcher.mod'
+    shutil.copyfile(core / 'go.mod', modfile)
+    shutil.copyfile(core / 'go.sum', modfile.with_suffix('.sum'))
+    # Relative replacements are resolved from the main module root.
+    relative = Path(os.path.relpath(notify, core)).as_posix()
+    subprocess.check_call([go, 'mod', 'edit', '-modfile=' + str(modfile),
+                           '-replace=' + module + '=' + relative], cwd=core, env=env)
+    overlay = build / 'overlay.json'
+    overlay.write_text(json.dumps({'Replace': {
+        str(core / 'lib/fs/watch_android.go'): str(watcher_dir / 'watch_android.go'),
+    }}), encoding='utf-8')
+    env['GOFLAGS'] = f'-buildvcs=false "-modfile={modfile}" "-overlay={overlay}"'
+
+
 def get_ndk_ready():
     if os.environ.get('ANDROID_NDK_HOME', ''):
         return
@@ -330,6 +387,7 @@ if platform.system() not in PLATFORM_DIRS:
          ', '.join(PLATFORM_DIRS.keys()))
 
 module_dir = os.path.dirname(os.path.realpath(__file__))
+watcher_dir = Path(module_dir) / 'watcher'
 project_dir = os.path.realpath(os.path.join(module_dir, '..'))
 syncthing_dir = os.path.join(module_dir, 'src', 'github.com', 'syncthing', 'syncthing')
 prerequisite_tools_dir = os.path.dirname(os.path.realpath(__file__)) + os.path.sep + ".." + os.path.sep + ".." + os.path.sep + "syncthing-android-prereq"
@@ -339,6 +397,11 @@ min_sdk = get_min_sdk(project_dir)
 git_bin = which("git")
 if not git_bin:
     fail('Error: git is not available on the PATH.')
+
+if sys.argv[1:] == ['--cache-key']:
+    print(native_cache_key(subprocess.check_output(
+        [git_bin, 'rev-parse', 'HEAD'], cwd=syncthing_dir, text=True).strip()))
+    sys.exit(0)
 
 print('git_bin=\'' + git_bin + '\'')
 
@@ -359,7 +422,7 @@ def check_and_copy_prebuilt_libraries():
             # On Linux/other platforms, use absolute path to match cache location
             prebuilt_base_dir = '/opt/syncthing-android-prereq/prebuilt-jnilibs'
         
-        prebuilt_dir = os.path.join(prebuilt_base_dir, syncthing_commit)
+        prebuilt_dir = os.path.join(prebuilt_base_dir, native_cache_key(syncthing_commit))
         
         if not os.path.isdir(prebuilt_dir):
             print('No prebuilt libraries found for syncthing commit', syncthing_commit, '- will build from scratch')
@@ -454,7 +517,12 @@ subprocess.check_call([
     '--tags'
 ])
 
-subprocess.check_call([go_bin, 'env', '-w', 'GOFLAGS=-buildvcs=false'], cwd=syncthing_dir)
+native_env = os.environ.copy()
+native_env.update({'GOPATH': module_dir, 'GO111MODULE': 'on', 'GOFLAGS': '-buildvcs=false'})
+subprocess.check_call([go_bin, 'mod', 'download'], env=native_env, cwd=syncthing_dir)
+prepare_watcher(go_bin, native_env)
+subprocess.check_call([go_bin, 'test', '-run', '^TestHiddenEmulatedParent$',
+                       'github.com/syncthing/notify'], env=native_env, cwd=syncthing_dir)
 
 if FORCE_DISPLAY_SYNCTHING_VERSION:
     syncthingVersion = FORCE_DISPLAY_SYNCTHING_VERSION.replace("rc", "preview")
@@ -490,7 +558,7 @@ for target in BUILD_TARGETS:
     )
 
     # See why "-checklinkname=0" is required: https://github.com/wlynxg/anet?tab=readme-ov-file#how-to-build-with-go-1230-or-later
-    environ = os.environ.copy()
+    environ = native_env.copy()
     environ.update({
         'BUILD_HOST': repository,
         'BUILD_USER': 'reproducible-build',
@@ -498,13 +566,10 @@ for target in BUILD_TARGETS:
         # -s strips the Go symbol table in addition to the DWARF info removed by
         # build.go's default -w, cutting several MB from each native core.
         'EXTRA_LDFLAGS': '-checklinkname=0 -s',
-        'GOPATH': module_dir,
-        'GO111MODULE': 'on',
         'SOURCE_DATE_EPOCH': '0',
         'STTRACE': '',
     })
 
-    subprocess.check_call([go_bin, 'mod', 'download'], cwd=syncthing_dir)
     subprocess.check_call(
                               [go_bin, 'version'],
                               env=environ, cwd=syncthing_dir)
