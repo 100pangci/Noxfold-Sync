@@ -1,35 +1,13 @@
-v2.1.7.1 — Stable release.
+v2.2.0.1 — Android file watching fix
 
-## Highlights
-* Android 17 (API 37) support: target SDK 37 and local network permission onboarding, upgrade prompts, and permission recovery in Settings → Behavior. Local network access is optional; internet synchronization can continue without it.
-* Folder and device editor drafts survive process death. Restored edits are merged with the latest configuration to avoid overwriting unrelated changes.
-* New optional setting to hide the app from recent tasks while keeping background synchronization running, localized across all supported languages.
+Fixed an issue that prevented Syncthing from watching folders such as `/storage/emulated/0/Pictures` on some Android devices. When Android hides `/storage/emulated` but allows access to the folder itself, Syncthing can now detect local changes without waiting for the next scheduled scan.
 
-## Fixes and maintenance
-* Improved Wi-Fi SSID detection, local discovery multicast lock handling, and local folder file counts and sizes.
-* Deduplicated conflict results and improved custom HTTPS certificate/key validation with rollback.
-* Improved camera URI permissions and photo validation across rotation; removed obsolete Android APIs and legacy View dependencies.
-* Fixed preference stream synchronization during configuration backup export.
-* Updated Android build tools, Kotlin, Gradle and Go; expanded automated regression tests.
-
-## Core
-* Syncthing core remains on v2.1.7 stable. Release candidates are intentionally excluded from automatic core updates.
+The bundled Syncthing core remains at **v2.2.0**.
 
 ---
 
-v2.1.7.1 — 正式稳定版。
+v2.2.0.1 — 修复 Android 文件监听问题
 
-## 主要更新
-* 适配 Android 17（API 37）：targetSdk 升至 37，支持首次安装和旧版升级时申请局域网权限，并可在设置 → 行为中重新授权。局域网权限可选，拒绝后仍可使用公网同步。
-* 文件夹与设备编辑草稿支持跨进程死亡恢复；恢复的编辑内容与最新配置合并，避免覆盖无关变更。
-* 新增可选的隐藏最近任务功能，保持后台同步，并补齐全部支持语言的翻译。
+修复了部分 Android 设备上无法监听 `/storage/emulated/0/Pictures` 等文件夹的问题。当系统隐藏 `/storage/emulated` 但仍允许访问目标文件夹时，Syncthing 现在可以及时检测到本地文件变化，无需等到下一次定时扫描。
 
-## 修复与维护
-* 改进 Wi-Fi SSID 识别、局域网发现的组播锁管理，以及本地文件夹文件数与大小统计。
-* 去除重复冲突记录，改进自定义 HTTPS 证书和密钥校验及失败回滚。
-* 改进相机 URI 授权与旋转屏幕时的照片校验；移除废弃 Android API 和遗留 View 依赖。
-* 修复配置备份导出时的偏好设置流同步问题。
-* 更新 Android 构建工具、Kotlin、Gradle 与 Go，并扩充自动化回归测试。
-
-## 核心版本
-* Syncthing 核心保持 v2.1.7 正式版，自动更新继续仅跟踪正式发行版本。
+内置 Syncthing 核心版本仍为 **v2.2.0**。
