@@ -1,67 +1,13 @@
-# Integrate your app with Syncthing
+# Folder sync completion broadcasts
 
-### Receive notification after a folder completed its sync progress
+This page describes the current source. A general subscription by third-party apps is not available in this build.
 
-You can receive the folder sync complete event from Noxfold-Sync by using a BroadcastReceiver to subscribe.
+## Delivery path
 
-Prerequisites:
-- Declare our permission in your "AndroidManifest.xml"
-```
-<uses-permission android:name="com.github.catfriend1.syncthingfork.permission.RECEIVE_SYNC_STATUS" />
-```
+1. [RestApi.kt](../../app/src/main/java/com/nutomic/syncthingandroid/service/RestApi.kt) creates an intent in `sendBroadcastFolderSyncComplete` with the extras `deviceId`, `folderId`, `folderLabel`, `folderPath` and `folderState`.
+2. `sendBroadcastToApps` explicitly sets the recipient package. The active list contains only `org.decsync.cc`. The [sample receiver](../../scripts/debug/SyncthingReceiverTestApp) is commented out in the sender's list, so installing it alone will not result in delivery.
+3. The sender passes the literal action `.ACTION_NOTIFY_FOLDER_SYNC_COMPLETE` and permission `.permission.RECEIVE_SYNC_STATUS`. The [manifest](../../app/src/main/AndroidManifest.xml) declares the permission with an application ID prefix. [SyncthingApp](../../app/src/main/java/com/nutomic/syncthingandroid/SyncthingApp.kt) does not add a prefix before dispatch.
 
-- Add a receiver to your "AndroidManifest.xml"
-```
-<receiver android:name=".SyncStatusReceiver" android:exported="true">
-    <intent-filter>
-        <action android:name="com.github.catfriend1.syncthingfork.ACTION_NOTIFY_FOLDER_SYNC_COMPLETE" />
-    </intent-filter>
-</receiver>
-```
+The permission names therefore differ. A manifest using the declared permission alone cannot establish that this notification is delivered. Before relying on the integration, align the sender and receiver contract and verify actual delivery with synthetic folders on a test device. Avoid logging real device IDs or folder paths.
 
-- File a pull request against "service/RestApi.java" to let us add your app's package id as a receiver for the status broadcasts. Refer to function ["sendBroadcastToApps"](../../app/src/main/java/com/nutomic/syncthingandroid/service/RestApi.java), "packageIdList".
-```
-String[] packageIdList = {
-    "com.example.syncthingreceiver"
-};
-```
-
-Implementation:
-- Wait for the desired notification to arrive in your receiver code.
-```
-public class SyncStatusReceiver extends BroadcastReceiver {
-    @Override
-    public void onReceive(Context context, Intent intent) {
-        String action = intent.getAction();
-        if ("com.github.catfriend1.syncthingfork.ACTION_NOTIFY_FOLDER_SYNC_COMPLETE".equals(action)) {
-            Log.d("SyncStatusReceiver", "Received broadcast");
-            Log.d("SyncStatusReceiver", "deviceId: " + intent.getStringExtra("deviceId"));
-            Log.d("SyncStatusReceiver", "folderId: " + intent.getStringExtra("folderId"));
-            Log.d("SyncStatusReceiver", "folderLabel: " + intent.getStringExtra("folderLabel"));
-            Log.d("SyncStatusReceiver", "folderPath: " + intent.getStringExtra("folderPath"));
-            Log.d("SyncStatusReceiver", "folderState: " + intent.getStringExtra("folderState"));
-        }
-    }
-}
-```
-
-- [Test app source](../../scripts/debug/SyncthingReceiverTestApp)
-```
-# git clone ...
-cd "scripts/debug/SyncthingReceiverTestApp/"
-#
-# Build test app
-./gradlew assembleDebug
-```
-
-- Start test app and follow the logcat while Noxfold-Sync is running and about to complete a folder sync progress.
-```
-# adb logcat v:* * | grep 'SyncStatusReceiver'
-05-12 23:59:37.143 D setRemoteCompletionInfo: Completed folder=[android_sdk_built_for_x86_64_u3dz-photos]
-05-12 23:59:37.293 D SyncStatusReceiver: Received broadcast
-05-12 23:59:37.294 D SyncStatusReceiver: deviceId: RF3FVSV-***
-05-12 23:59:37.294 D SyncStatusReceiver: folderId: android_sdk_built_for_x86_64_u4dz-photos
-05-12 23:59:37.294 D SyncStatusReceiver: folderLabel: Android Camera
-05-12 23:59:37.299 D SyncStatusReceiver: folderPath: /storage/emulated/0/DCIM
-05-12 23:59:37.301 D SyncStatusReceiver: folderState: idle
-```
+For starting or stopping the service from an automation app, see [service control broadcasts](../tips-and-tricks/Remote-Control-by-Broadcast-Intents.md). They use a different receiver and an opt-in setting.

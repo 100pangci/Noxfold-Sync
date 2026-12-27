@@ -2,7 +2,7 @@
 
 | Workflow | Trigger | Purpose |
 |---|---|---|
-| `build-app.yaml` | push to `main`, PRs, manual | Debug build (lint + assemble) signed with the public debug keystore. Use it to grab an installable debug APK from the artifacts. |
+| `build-app.yaml` | push to `main`, PRs, manual | Debug build (`lintDebug`, `assembleDebug`, `testDebugUnitTest`) signed with the public debug keystore. Use it to grab an installable debug APK from the artifacts. |
 | `build-signed-release.yaml` | push to `main`, manual | Release build + signing. Produces installable, signed release APKs on every push to `main`. |
 | `release-app.yaml` | push to `main` with explicit release subject, push tag `v*`, manual | Full release pipeline: build → sign → attest → upload APKs. Explicit stable release commits publish automatically; existing tag/manual runs create drafts, including RC tags. |
 | `common-build.yaml` | reusable | Build/lint helper (`buildNative` + `lint*` + `assemble*`), with Gradle/Go/SDK/native-libs caching. |
@@ -13,7 +13,7 @@
 
 ## Signing
 
-Release signing is always configured:
+The [signing workflow](common-sign.yaml) distinguishes stable and temporary builds. The [automatic stable release](release-app.yaml) checks for both signing secrets before building.
 
 1. **Preferred (stable signature):** add these repository secrets
    * `SIGNING_KEYSTORE_JKS_BASE64` – base64 of a JKS keystore containing an alias named `Syncthing-Fork`
@@ -28,10 +28,7 @@ Release signing is always configured:
    base64 -w0 signing-keystore.jks   # paste into the secret
    ```
 
-2. **Fallback (no secrets set):** an ephemeral self-signed keystore is generated
-   on the runner for each release run. The APKs are properly signed and
-   installable, but the signature changes between builds – uninstall before
-   installing a new build.
+2. **Temporary CI builds** can use an ephemeral keystore when signing secrets are unavailable. This key changes between runs. Test such APKs on a separate device or profile. The automatic stable publication path rejects missing secrets.
 
 ## Releasing
 

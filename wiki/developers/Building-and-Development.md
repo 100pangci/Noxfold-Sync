@@ -1,77 +1,35 @@
 ## Building
 
-### Build on Debian Linux / WSL - recommended way
+Use Git, JDK 21, Python 3, Go and the Android SDK command-line tools. Set `ANDROID_HOME` to the SDK root and put `sdkmanager` on your path. The [version catalog](../../gradle/libs.versions.toml) pins API 37, NDK 30.0.16248370 and Go 1.27.4. The [native builder](../../syncthing/build-syncthing.py) needs a working Go installation. If the version differs, it attempts to build the pinned toolchain from source.
 
-A Linux VM, for example running Debian, is recommended to build this.
-
-Build SyncthingNative and the Noxfold-Sync wrapper using the following commands:
+### Linux / WSL
 
 ```bash
-#
-# Install prerequisites.
-apt-get -y install gcc git golang-go openjdk-21-jdk-headless python3 unzip
-#
-# Clone repository.
-mkdir -p ~/git && cd ~/git
-git clone https://github.com/100pangci/syncthing-android.git --recursive
-#
-# Install prerequisites.
-cd ~/git/syncthing-android
-python3 scripts/install_minimum_android_sdk_prerequisites.py
-#
-# Build.
-export ANDROID_HOME=~/git/syncthing-android-prereq
-./gradlew buildNative
-#
-# Flavor: debug
-./gradlew lintDebug
-./gradlew assembleDebug
-#
-# Flavor: release
-./gradlew lintRelease
-./gradlew assembleRelease
-#
-# Artifacts: Grab output APK.
-## Flavor: debug
-ll "app/build/outputs/apk/debug/app-debug.apk"
-ll "app/build/outputs/apk/debug/app-debug-unsigned.apk"
-##
-## Flavor: release
-ll "app/build/outputs/apk/release/app-universal-release.apk"
-ll "app/build/outputs/apk/release/app-universal-release-unsigned.apk"
-#
-# Cleanup.
-## To clean up all files generated during build, use the following commands.
-./gradlew clean
+git clone --recurse-submodules https://github.com/100pangci/Noxfold-Sync.git
+cd Noxfold-Sync
+sdkmanager "platforms;android-37" "platform-tools" "ndk;30.0.16248370"
+./gradlew :syncthing:buildNative :app:assembleDebug
+./gradlew :app:lintDebug :app:testDebugUnitTest
 ```
 
-### Build on Windows
+### Windows (Command Prompt)
 
-You may want to add the following folder exceptions to your antivirus solution if the build process takes too long and you intend to develop regularly.
-
-Exception list
-```bash
-%LocalAppData%\go-build
-%userprofile%\.gradle\caches
+```bat
+git clone --recurse-submodules https://github.com/100pangci/Noxfold-Sync.git
+cd Noxfold-Sync
+call sdkmanager.bat "platforms;android-37" "platform-tools" "ndk;30.0.16248370"
+call gradlew.bat :syncthing:buildNative :app:assembleDebug
+call gradlew.bat :app:lintDebug :app:testDebugUnitTest
 ```
 
-build-windows.cmd
-```bash
-@echo off
-::
-:: Install prerequisites.
-winget install --accept-source-agreements --source winget --exact --id "Git.MinGit" --scope machine
-winget install --accept-source-agreements --source winget --exact --id "GoLang.Go" --scope machine
-winget install --accept-source-agreements --source winget --exact --id "EclipseAdoptium.Temurin.21.JDK" --scope machine
-winget install --accept-source-agreements --source winget --exact --id "Python.Python.3.13" --scope machine -h --override "/quiet InstallAllUsers=1 PrependPath=1 Include_doc=0 Include_launcher=0 Include_pip=0 Include_tcltk=0 Include_test=0"
-::
-:: Clone repository.
-git clone https://github.com/100pangci/syncthing-android.git --recursive
-::
-:: Build
-cd /d "YOUR_CLONED_GIT_ROOT"
-call build
-```
+For an existing checkout, run `git submodule update --init --recursive` before building. The optional [SDK bootstrap script](../../scripts/install_minimum_android_sdk_prerequisites.py) runs `sdkmanager --update` and accepts SDK licenses automatically. If it cannot find `sdkmanager`, it creates `../syncthing-android-prereq` next to the checkout. In that case set `ANDROID_HOME` in your shell to that directory and add its `cmdline-tools/latest/bin` to your path before installing the packages above.
+
+### Outputs and local signing
+
+- `app/build/outputs/apk/debug/` contains a single APK for `arm64-v8a` and `x86_64`. Its application ID ends in `.debug`. By default the file is `app-debug-unsigned.apk`.
+- To sign a local debug build, configure `SYNCTHING_DEBUG_STORE_FILE`, `SYNCTHING_DEBUG_STORE_PASSWORD` and `SYNCTHING_DEBUG_KEY_ALIAS` in your environment or local, untracked `local.properties`. If the key password differs, also set `SYNCTHING_DEBUG_KEY_PASSWORD`. Rebuild and use `app-debug.apk`.
+- Run `./gradlew :app:lintRelease :app:assembleRelease` separately for release builds. The [app build script](../../app/build.gradle.kts) enables splits when a requested task contains `Release`. Expect ARMv7, ARM64, x86, x86-64 and universal outputs in `app/build/outputs/apk/release/`. Release artifacts are unsigned without a configured release keystore.
+- For a ready-to-install debug APK, use the signed artifact from [Build App](../../.github/workflows/build-app.yaml). See [channel and signature checks](../Switch-between-releases_Verify-APK-is-genuine.md).
 
 ## Development Notes
 
@@ -81,4 +39,4 @@ The Syncthing native used for this android application provides a web interface 
 adb forward tcp:18384 tcp:8384
 ```
 
-Start Syncthing app on your emulator and access the web interface from you favorite browser of your development machine via [`127.0.0.1:18384`](https://127.0.0.1:18384)
+Start Syncthing app on your emulator and access the web interface from your preferred browser of your development machine via [`127.0.0.1:18384`](https://127.0.0.1:18384)

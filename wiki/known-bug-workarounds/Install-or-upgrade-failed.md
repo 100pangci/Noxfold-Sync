@@ -1,35 +1,8 @@
-Errors covered by this article:
-```
-INSTALL_FAILED_DUPLICATE_PERMISSION
-(appName) conflicts with another package already installed
-```
+# Installation or upgrade failed
 
-This error may occur on some Android systems while trying to update the app to v1.29.6.5 or higher.
+Before removing an app, record Android's exact installation error. Keep the current installation and a verified backup of its configuration and synced data.
 
-Workaround:
-- Open the Noxfold-Sync menu -> Import & Export -> Export config
-- Open the Noxfold-Sync menu -> Exit
-- Android settings -> Apps -> Noxfold-Sync -> Force stop
-- Android settings -> Apps -> Noxfold-Sync -> Uninstall, do NOT keep data when Android asks (this refers to the app's config, not your synced folders)
-- Install latest release
-- Open the Noxfold-Sync menu -> Import & Export -> Import config
-
-If that didn't solve the problem, you could try this workaround:
-- Open the Noxfold-Sync menu -> Import & Export -> Export config
-- Open the Noxfold-Sync menu -> Exit
-- Connect your phone to a computer
-- Phone
-  - Android settings -> Enable Developer Options
-  - Android settings -> Developer Options -> Enable USB Debugging
-- Computer
-  - Install ADB
-  - Open command line to completely uninstall the app
-```
-adb uninstall com.github.catfriend1.syncthingandroid
-adb uninstall com.github.catfriend1.syncthingandroid.debug
-adb uninstall com.github.catfriend1.syncthingfork
-adb uninstall com.github.catfriend1.syncthingfork.debug
-```
-- Phone
-  - Install latest release
-  - Open the Noxfold-Sync menu -> Import & Export -> Import config
+- **Package conflict or `INSTALL_FAILED_DUPLICATE_PERMISSION`**. Identify the package and permission named by Android. The [manifest](../../app/src/main/AndroidManifest.xml) prefixes the sync-status permission with the application ID. Release and Debug use separate IDs. Removing several upstream packages can destroy unrelated configurations.
+- **Signature mismatch**. Compare the [APK and certificate](../Switch-between-releases_Verify-APK-is-genuine.md) with your existing channel. A release signed with a temporary CI key may not update a stable installation.
+- **Incompatible device**. Check Android 8.0 (API 26) or newer and the ABI. The Debug APK targets ARM64 and x86-64. Releases also cover ARMv7 and x86. Use the universal release if unsure.
+- **Migrating from another app**. Noxfold-Sync installs alongside upstream packages. Follow the [migration guide](../migration/Switching-from-the-deprecated-official-version.md) to check whether your export can be restored.

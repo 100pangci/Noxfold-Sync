@@ -14,12 +14,12 @@ If you make changes through Syncthing's web UI, the wrapper might not "notice" t
 
 * Contribute new Android UI code to our app to display the current state of the setting.
 
-* Add code to allow the user to change the setting through our [Android UI](../../app/src/main/java/com/nutomic/syncthingandroid/activities).
+* Add code to allow the user to change the setting through our [Android UI](../../app/src/main/java/com/nutomic/syncthingandroid/ui/screens).
 
-* Take care of [applying the change correctly to Syncthing's "config.xml"](../../app/src/main/java/com/nutomic/syncthingandroid/util/ConfigXml.java)
+* Take care of [applying the change correctly to Syncthing's "config.xml"](../../app/src/main/java/com/nutomic/syncthingandroid/util/ConfigXml.kt)
 
-* Send the change to Syncthing via its [RestAPI](../../app/src/main/java/com/nutomic/syncthingandroid/service/RestApi.java)
+* Send the change to Syncthing via its [RestAPI](../../app/src/main/java/com/nutomic/syncthingandroid/service/RestApi.kt)
 
 * Some config changes require a restart of the running Syncthing binary. Please keep that in mind.
 
-* Take a look at the ["ConfigRouter" class](../../app/src/main/java/com/nutomic/syncthingandroid/util/ConfigRouter.java) to get an idea how we currently handle config changes.
+* Take a look at the ["ConfigRouter" class](../../app/src/main/java/com/nutomic/syncthingandroid/util/ConfigRouter.kt) to get an idea how we currently handle config changes.
