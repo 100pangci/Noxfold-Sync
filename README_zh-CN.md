@@ -34,6 +34,8 @@
 - 移除全部旧 View 遗留代码与资源
 
 ### 新特性
+
+- Android 17 及以上需要授权本地网络访问，才能使用局域网发现和直连。首次跳过后可从「设置 → 行为」前往系统权限页，详见[本地网络说明](docs/android-17-local-network.md)。
 - **SAF 桥接**：第三方 DocumentsProvider 提供的虚拟文件夹（无真实文件路径，如其他应用的数据根目录）通过应用内转发桥接入 Syncthing 核心，与普通文件夹一样同步
 - **Root 模式（可选，默认关闭）**：以 root 身份运行 Syncthing 核心，可直接同步任意目录（如其他应用的数据），无需任何桥接。开关打开时请求 su 授权并弹窗确认；内置目录选择器提供 Root 浏览模式；关闭 root 时自动把应用私有文件的所有权交还给应用。详见 [root 模式说明](wiki/tips-and-tricks/Run-as-root-on-rooted-devices.md)
   - 安全提醒：root 模式下核心拥有 root 级文件系统访问权限，REST API / Web GUI 成了唯一防线——请保持 GUI 鉴权开启，不要把 GUI 端口暴露到 localhost 之外。
@@ -60,14 +62,14 @@
 
 前往 [Releases](https://github.com/100pangci/Noxfold-Sync/releases/latest) 下载 APK，或使用 [Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium%3A%2F%2Fapp%2F%7B%22id%22%3A%22com.github.ywpc05.syncthingfork%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2F100pangci%2FNoxfold-Sync%22%2C%22author%22%3A%22100pangci%22%2C%22name%22%3A%22Noxfold-Sync%22%2C%22preferredApkIndex%22%3A0%2C%22additionalSettings%22%3A%22%7B%5C%22verifyLatestTag%5C%22%3Atrue%7D%22%2C%22overrideSource%22%3Anull%7D) 订阅更新。
 
-> 应用包名为 `com.github.ywpc05.syncthingfork`（debug 构建带 `.debug` 后缀），与官方版、上游 `com.github.catfriend1.syncthingfork` 均不同，可并存安装，**无法**在它们基础上原地升级。迁移方法：旧应用内导出 `config.zip`，装好本 fork 后在「设置 → 导入导出」中导入。分步流程见[迁移指南](wiki/migration/Switching-from-the-deprecated-official-version.md)。
+> 应用包名为 `com.github.ywpc05.syncthingfork`（debug 构建带 `.debug` 后缀），与官方版、上游 `com.github.catfriend1.syncthingfork` 均不同，可并存安装，**无法**在它们基础上原地升级。迁移时先保留旧应用，在「设置 → 导入导出」中导入兼容的 `config.zip`。只含五个核心文件、缺少 `sharedpreferences.dat` 的备份无法通过校验。分步流程见[迁移指南](wiki/migration/Switching-from-the-deprecated-official-version.md)。
 
 ### 签名校验
 
-release APK 由 CI 用固定 release 密钥签名（见 `common-sign.yaml`；debug 包用标准 debug 密钥）。校验下载包：
+自动发布正式版时必须配置固定签名。Debug 包和临时签名包的身份不同，详见 [APK 校验说明](wiki/Switch-between-releases_Verify-APK-is-genuine.md)。以 2.2.0.1 通用包为例，执行以下命令。
 
 ```bash
-apksigner verify --print-certs app-*.apk
+apksigner verify --print-certs com.github.ywpc05.syncthingfork_release_v2.2.0.1.apk
 ```
 
 证书指纹在各版本间应保持不变；若发生变化请视为可疑并上报。Obtainium 用户可额外开启 `verifyLatestTag`（上方订阅链接已默认带上）。
@@ -77,26 +79,20 @@ apksigner verify --print-certs app-*.apk
 ## 已知限制
 
 - Root 模式仅在单台 Magisk / HyperOS 设备验证过；**KernelSU / APatch 未测试**——欢迎反馈测试结果（机型、su 方案、结果）。
-- Android 16 / HyperOS 会拦截发往 `AppConfigReceiver` 的隐式广播，请用显式广播（见 wiki）。
+- Android 16 / HyperOS 会拦截发往 `AppConfigReceiver` 的隐式广播，请用[显式广播](wiki/tips-and-tricks/Remote-Control-by-Broadcast-Intents.md)。
 
 ## 构建
 
+先准备 Git、JDK 21、Python 3 和 Go（CI 使用 1.27.4）。将 `ANDROID_HOME` 指向 SDK 根目录，确保 `PATH` 中有 `sdkmanager`。Linux 下运行以下命令。
+
 ```bash
-# 0. 连同 Syncthing 核心子模块一起克隆
-git clone --recurse-submodules https://github.com/100pangci/Noxfold-Sync
-# （已 clone 过：git submodule update --init --recursive）
-
-# 1. 安装 SDK / NDK / Go 等前置依赖
-python3 scripts/install_minimum_android_sdk_prerequisites.py
-
-# 2. 交叉编译 Syncthing 原生库
-./gradlew buildNative
-
-# 3. 构建应用
-./gradlew assembleDebug     # 或 assembleRelease
+git clone --recurse-submodules https://github.com/100pangci/Noxfold-Sync.git
+cd Noxfold-Sync
+sdkmanager "platforms;android-37" "platform-tools" "ndk;30.0.16248370"
+./gradlew :syncthing:buildNative :app:assembleDebug
 ```
 
-需要 JDK 21 和较新的稳定版 Android Studio（AGP 9.x / `compileSdk 37` 跟随最新工具链，同步失败请先升级 Studio）。详细说明见 [Building and Development](wiki/developers/Building-and-Development.md)。CI 会自动构建 debug / release APK 并签名。
+默认 Debug 包未签名，包含 ARM64 与 x86-64 两种架构。Windows 构建、本地签名与 Release 分包见[开发指南](wiki/developers/Building-and-Development.md)。
 
 ## 文档 / Wiki
 

@@ -1,3 +1,5 @@
+> **Historical Syncthing-Fork migration notice.** For Noxfold-Sync, first check [backup compatibility](migration/Switching-from-the-deprecated-official-version.md). Keep the old app and its data until you verify the new installation.
+
 Dear Syncthing user,
 
 Syncthing-Fork v1.30.0.4 was the last release for v1. Your action is required to update to v2.0.7.0+ when you feel ready to do it.

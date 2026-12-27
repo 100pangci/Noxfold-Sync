@@ -34,6 +34,8 @@ An intensive rewrite on top of [researchxxl/Syncthing-Fork](https://github.com/r
 - All legacy View code and resources removed
 
 ### New Features
+
+- On Android 17+, allow local network access for LAN discovery and direct transfers. If you skipped the prompt, open Settings → Behavior to reach Android’s permission screen. See [local network access](docs/android-17-local-network.md).
 - **SAF bridge**: folders exposed by third-party DocumentsProviders (no real filesystem path, e.g. another app's data root) are bridged into the Syncthing core via an in-app forwarding layer and synced like any other folder
 - **Root mode (optional, off by default)**: run the Syncthing core as root to sync any directory — e.g. other apps' data — without any bridging. Toggling the setting asks for su authorization with a confirmation warning; the built-in folder picker gains a root browse mode; app-private files are handed back to the app automatically when root is switched off. See the [root mode guide](wiki/tips-and-tricks/Run-as-root-on-rooted-devices.md)
   - Security note: in root mode the core has root-level filesystem access, so the REST API / Web GUI becomes the only barrier — keep GUI authentication enabled and never expose the GUI port beyond localhost.
@@ -60,14 +62,14 @@ An intensive rewrite on top of [researchxxl/Syncthing-Fork](https://github.com/r
 
 Grab an APK from [Releases](https://github.com/100pangci/Noxfold-Sync/releases/latest), or subscribe via [Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium%3A%2F%2Fapp%2F%7B%22id%22%3A%22com.github.ywpc05.syncthingfork%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2F100pangci%2FNoxfold-Sync%22%2C%22author%22%3A%22100pangci%22%2C%22name%22%3A%22Noxfold-Sync%22%2C%22preferredApkIndex%22%3A0%2C%22additionalSettings%22%3A%22%7B%5C%22verifyLatestTag%5C%22%3Atrue%7D%22%2C%22overrideSource%22%3Anull%7D).
 
-> The application ID is `com.github.ywpc05.syncthingfork` (debug builds get a `.debug` suffix). It differs from both the official app and the upstream `com.github.catfriend1.syncthingfork`, so it installs side by side and **cannot** upgrade either of them in place. To migrate: export `config.zip` in the old app, install this fork, then import it via Settings → Import & Export. See the [migration guide](wiki/migration/Switching-from-the-deprecated-official-version.md) for the step-by-step flow.
+> The application ID is `com.github.ywpc05.syncthingfork` (debug builds get a `.debug` suffix). It differs from both the official app and the upstream `com.github.catfriend1.syncthingfork`, so it installs side by side and **cannot** upgrade either of them in place. Keep the old installation until you verify the migration. Import a compatible `config.zip` via Settings → Import & Export. A five-file core backup without `sharedpreferences.dat` will fail validation. See the [migration guide](wiki/migration/Switching-from-the-deprecated-official-version.md) for the step-by-step flow.
 
 ### Signature verification
 
-Release APKs are signed in CI with a stable release key (see `common-sign.yaml`; debug APKs use the standard debug key). To verify what you downloaded:
+Automatic stable publication requires a configured release key. Debug and temporary CI signatures are separate. See [APK verification](wiki/Switch-between-releases_Verify-APK-is-genuine.md). For example, if you downloaded the universal 2.2.0.1 release:
 
 ```bash
-apksigner verify --print-certs app-*.apk
+apksigner verify --print-certs com.github.ywpc05.syncthingfork_release_v2.2.0.1.apk
 ```
 
 The certificate fingerprint should stay constant across releases. If it ever changes, treat the build as suspect and report it. Obtainium users can additionally enable `verifyLatestTag` (already set in the subscribe link above).
@@ -77,26 +79,20 @@ The certificate fingerprint should stay constant across releases. If it ever cha
 ## Known limitations
 
 - Root mode is verified only on a single Magisk / HyperOS device; **KernelSU / APatch are untested** — test reports welcome (device, su implementation, result).
-- On Android 16 / HyperOS, implicit broadcasts to `AppConfigReceiver` are blocked — use explicit broadcasts (see wiki).
+- On Android 16 / HyperOS, implicit broadcasts to `AppConfigReceiver` are blocked — use [explicit broadcasts](wiki/tips-and-tricks/Remote-Control-by-Broadcast-Intents.md).
 
 ## Building
 
+Install Git, JDK 21, Python 3 and Go (CI uses 1.27.4). Set `ANDROID_HOME` to an SDK with `sdkmanager` on `PATH`. Run these commands on Linux:
+
 ```bash
-# 0. Clone with the Syncthing core submodule
-git clone --recurse-submodules https://github.com/100pangci/Noxfold-Sync
-# (already cloned: git submodule update --init --recursive)
-
-# 1. Install prerequisites (SDK / NDK / Go)
-python3 scripts/install_minimum_android_sdk_prerequisites.py
-
-# 2. Cross-compile the Syncthing native library
-./gradlew buildNative
-
-# 3. Build the app
-./gradlew assembleDebug     # or assembleRelease
+git clone --recurse-submodules https://github.com/100pangci/Noxfold-Sync.git
+cd Noxfold-Sync
+sdkmanager "platforms;android-37" "platform-tools" "ndk;30.0.16248370"
+./gradlew :syncthing:buildNative :app:assembleDebug
 ```
 
-Requires JDK 21 and a recent stable Android Studio (AGP 9.x / `compileSdk 37` track the latest toolchain — update Studio first if the project fails to sync). See [Building and Development](wiki/developers/Building-and-Development.md) for details. CI automatically builds and signs debug / release APKs.
+The default debug APK is unsigned and includes ARM64 and x86-64. See [Building and Development](wiki/developers/Building-and-Development.md) for Windows, local signing and release splits.
 
 ## Docs / Wiki
 

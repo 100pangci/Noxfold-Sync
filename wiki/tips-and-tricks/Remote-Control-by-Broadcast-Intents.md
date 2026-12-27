@@ -1,35 +1,20 @@
-**Important Notice**
-Remote control by broadcast intents has to be enabled under "Settings" > "Behaviour" before Syncthing listens to broadcast intents sent by third-party automation apps.
+# Control Syncthing from an automation app
 
-Syncthing can be controlled externally by sending Broadcast-Intents. Applications like **Tasker**, **Llama** or **Automate** now can _start_ or _stop_ Syncthing on behalf of the user.
-Use cases would be to run Syncthing only in special conditions - like at home and charging, or once every night, ...
+Enable **Settings → Behavior → Service Control by Broadcast** on the device you want to control. This switch is off by default. When enabled, other apps on the device can request changes to the service state.
 
-${applicationId} = com.github.catfriend1.syncthingfork
+The [receiver](../../app/src/main/java/com/nutomic/syncthingandroid/receiver/AppConfigReceiver.kt) supports three actions. Use an explicit component for devices that restrict implicit broadcasts. These examples target the release build.
 
-The following intent actions are available:
-* Let Syncthing Follow Run Conditions
-`adb shell am broadcast -a ${applicationId}.action.FOLLOW -p ${applicationId}`
+```sh
+# Follow the configured run conditions again
+adb shell am broadcast -n com.github.ywpc05.syncthingfork/com.nutomic.syncthingandroid.receiver.AppConfigReceiver -a com.github.ywpc05.syncthingfork.action.FOLLOW
 
-* Force Start Syncthing
-`adb shell am broadcast -a ${applicationId}.action.START -p ${applicationId}`
+# Force start
+adb shell am broadcast -n com.github.ywpc05.syncthingfork/com.nutomic.syncthingandroid.receiver.AppConfigReceiver -a com.github.ywpc05.syncthingfork.action.START
 
-* Force Stop Syncthing
-`adb shell am broadcast -a ${applicationId}.action.STOP -p ${applicationId}`
-
-The intents should be set to 'broadcast' rather than starting an activity of service. Note that some apps, e.g. **Llama**, are sensitive to trailing spaces so be careful not to leave any when entering the action.
-
-Tasker example action to start Syncthing:
-* Action: Send Intent
-```
-Action: ${applicationId}.action.START
-Type: None
-Mime type: [ leave empty ]
-Data: [ leave empty ]
-Extra: [ leave empty ]
-Package: ${applicationId}
-Class: [ leave empty ]
-Target: Broadcast Receiver
-Description: Start Syncthing
+# Force stop
+adb shell am broadcast -n com.github.ywpc05.syncthingfork/com.nutomic.syncthingandroid.receiver.AppConfigReceiver -a com.github.ywpc05.syncthingfork.action.STOP
 ```
 
-For the **Automate** app there is an example-flow available in the Automate-Community that demonstrates the start- and the stop-intent. Search for *Syncthing*.
+For Debug, replace both occurrences of `com.github.ywpc05.syncthingfork` with `com.github.ywpc05.syncthingfork.debug`. Keep the receiver class unchanged.
+
+In Tasker, use **Send Intent** with **Broadcast Receiver** as the target. Set Package to the application ID, Class to `com.nutomic.syncthingandroid.receiver.AppConfigReceiver`, and Action to the full action string above. Leave data and extras empty. Check the resulting state in the app. Android may restrict foreground service starts from the background even after the receiver gets the command.
