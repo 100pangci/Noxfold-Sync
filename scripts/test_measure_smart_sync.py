@@ -85,6 +85,13 @@ class SamplerTests(unittest.TestCase):
             report = sampler.summarize(sampler.collect(args, device))
         self.assertTrue(report["completed"])
         self.assertEqual(report["observed_starts"], 1)
+        self.assertEqual(report["rest_probe_count"], 1)
+        self.assertEqual(report["rest_probe_source"], "results")
+        self.assertEqual(report["sessions"][0]["first_probe_ms"], 26000)
+        self.assertEqual(report["sessions"][0]["exit_ms"], 39000)
+        self.assertEqual(report["paired_start_exit_ms"], 39000)
+        self.assertEqual(report["paired_start_exit_median_ms"], 39000)
+        self.assertEqual(report["sessions"][0]["after_ready_ms"], {})
         self.assertEqual(report["native_estimated_s"], 39)
         self.assertEqual(report["multicast_estimated_s"], 40)
         self.assertEqual(report["ready_median_ms"], 5000)
@@ -97,6 +104,89 @@ class SamplerTests(unittest.TestCase):
         self.assertEqual(report["saf_hashes_observed"], 19)
         self.assertEqual(report["wrapper_sampled"], {"cpu_s": 6})
         self.assertIsNone(report["root_sampled"])
+
+    def test_handshake_and_success_timeline_uses_exit_instead_of_finish(self):
+        messages = [
+            (1, "start gen=1"), (1.3, "ready ms=300"),
+            (1.45, "milestone name=firstProbe ms=150"), (1.45, "probe state=OFFLINE files=304"),
+            (3.3, "milestone name=handshake ms=2000"), (3.4, "milestone name=index ms=2100"),
+            (3.5, "milestone name=available ms=2200"), (3.6, "probe state=COMPLETE files=304"),
+            (3.6, "milestone name=candidate ms=2300"),
+            (63.6, "probe state=COMPLETE files=304"), (63.6, "milestone name=final ms=62300"),
+            (63.61, "finish reason=SUCCESS gen=1"), (63.78, "exit code=0"),
+        ]
+        # Logcat epoch output on Android 17 includes padding before the timestamp.
+        logs = "\n".join(f"         {stamp:.3f} 1 2 I SmartSync: {msg}" for stamp, msg in messages)
+        events = sampler.parse_logs(logs, 0, 65)
+        self.assertEqual(sampler.session_traces(events, 0), [{
+            "start_ms": 1000, "ready_ms": 300, "after_ready_ms": {
+                "firstProbe": 150, "handshake": 2000, "index": 2100, "available": 2200,
+                "candidate": 2300, "final": 62300,
+            }, "probe_count": 3, "probe_source": "results", "probe_results": 3,
+            "first_probe_state": "OFFLINE", "first_probe_ms": 450,
+            "first_complete_probe_ms": 2600, "last_probe_ms": 62600,
+            "outcome": "SUCCESS", "finish_ms": 62610, "exit_ms": 62780, "exit_code": 0,
+        }])
+
+    def test_probe_begins_count_discarded_responses_and_keep_last_final(self):
+        raw = """105.000 1 2 I SmartSync: start gen=2
+105.010 1 2 I SmartSync: ready ms=10
+105.111 1 2 I SmartSync: probe begin
+105.400 1 2 I SmartSync: probe begin
+105.500 1 2 I SmartSync: probe state=OFFLINE files=304
+116.000 1 2 I SmartSync: milestone name=final ms=10990
+146.000 1 2 I SmartSync: milestone name=final ms=40990
+146.010 1 2 I SmartSync: probe begin
+146.200 1 2 I SmartSync: probe state=COMPLETE files=304"""
+        device = Replay()
+        first = device.sample(None, None)
+        last = device.sample(first, 60)
+        last["events"] = sampler.parse_logs(raw, 100, 160)
+        report = sampler.summarize({"group": "C", "layout": "plain", "duration": 60,
+                                    "metadata": {}, "samples": [first, last]})
+        self.assertEqual(report["rest_probe_count"], 3)
+        self.assertEqual(report["rest_probe_results"], 2)
+        self.assertEqual(report["rest_probe_source"], "begin")
+        session = report["sessions"][0]
+        self.assertEqual(session["probe_count"], 3)
+        self.assertEqual(session["probe_results"], 2)
+        self.assertEqual(session["first_probe_state"], "OFFLINE")
+        self.assertEqual(session["after_ready_ms"]["final"], 40990)
+
+    def test_session_boundaries_keep_missing_or_repeated_milestones_honest(self):
+        sessions = sampler.session_traces([
+            [100, "exit code=0"], [101, "start"], [102, "milestone name=candidate ms=300"],
+            [103, "milestone name=candidate ms=1300"], [110, "milestone name=final ms=8300"],
+            [111, "milestone name=final ms=9300"], [112, "finish reason=OFFLINE gen=1"],
+            [120, "start gen=2"], [121, "exit code=137"],
+        ], 100)
+        self.assertEqual(len(sessions), 2)
+        self.assertEqual(sessions[0]["after_ready_ms"], {"candidate": 300, "final": 9300})
+        self.assertIsNone(sessions[0]["exit_ms"])
+        self.assertEqual(sessions[1]["exit_ms"], 1000)
+        self.assertEqual(sessions[1]["exit_code"], 137)
+        self.assertIsNone(sessions[1]["outcome"])
+        self.assertFalse(sessions[1]["after_ready_ms"])
+
+    def test_milestones_reject_unknown_states_and_private_fields(self):
+        logs = """100.110 1 2 I SmartSync: milestone name=private ms=80
+100.111 1 2 I SmartSync: milestone name=handshake ms=90 path=/private
+100.112 1 2 I SmartSync: probe state=SECRET files=88
+100.113 1 2 I SmartSync: milestone name=index ms=-10"""
+        self.assertEqual(sampler.parse_logs(logs, 100, 101), [])
+
+    def test_native_pid_sample_and_success_marker_cannot_imply_an_exit(self):
+        device = Replay()
+        first = device.sample(None, None)
+        first["processes"].append({"role": "native", "pid": 48, "cpu_s": 0})
+        last = device.sample(first, 60)
+        last["events"] = [[105, "exit code=0"], [110, "start"], [145, "finish reason=SUCCESS gen=1"]]
+        report = sampler.summarize({"group": "C", "layout": "plain", "duration": 60,
+                                    "metadata": {}, "samples": [first, last]})
+        self.assertIsNone(report["paired_start_exit_ms"])
+        self.assertIsNone(report["paired_start_exit_median_ms"])
+        self.assertIsNone(report["sessions"][0]["exit_ms"])
+        self.assertEqual(report["sessions"][0]["finish_ms"], 35000)
 
     def test_filter_settings_and_log_boundaries(self):
         raw = """<map>

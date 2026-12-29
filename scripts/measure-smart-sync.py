@@ -26,7 +26,9 @@ LOG = re.compile(r"^(\d+\.\d+)\s+\d+\s+\d+\s+I\s+(SmartSync|SafBridge)\s*:\s*(.*
 METRIC = re.compile(
     r"start(?: gen=\d+)?|ready ms=\d+|exit(?: code=-?\d+)?|(?:lock|multicast) (?:acquired|released)"
     r"|firstIndexed ms=\d+ files=\d+"
-    r"|job|scan scope=(?:folder|sub)|probe state=[A-Z_]+ files=\d+"
+    r"|milestone name=(?:firstProbe|handshake|index|available|candidate|final) ms=\d+"
+    r"|job|scan scope=(?:folder|sub)|probe begin"
+    r"|probe state=(?:EMPTY|ACTIVE|WAITING|OFFLINE|PARTIAL|COMPLETE|FAILED) files=\d+"
     r"|finish reason=(?:SUCCESS|PARTIAL|OFFLINE|BLOCKED|FAILED|CANCELLED) gen=\d+"
     r"|watch count=\d+ periodic=true limited=(?:true|false)|metrics full=\d+ scoped=\d+ hashes=\d+"
 )
@@ -229,6 +231,65 @@ def delta(first, last, key):
     return b - a if None not in (a, b) and b >= a else None
 
 
+def session_traces(events, origin):
+    """Use log event timestamps, never PID samples or a stop decision as evidence of exit.
+
+    Milestones are elapsed time since API readiness, as reported by Android. In older
+    builds a probe log can date the *observation* but cannot reveal the handshake time.
+    """
+    sessions = []
+    current = None
+    for stamp, message in events:
+        if message.startswith("start"):
+            start = stamp
+            current = {
+                "start_ms": round(1000 * (stamp - origin)), "ready_ms": None,
+                "after_ready_ms": {}, "probe_count": 0, "probe_results": 0, "first_probe_state": None,
+                "first_probe_ms": None, "first_complete_probe_ms": None, "last_probe_ms": None,
+                "outcome": None, "finish_ms": None, "exit_ms": None, "exit_code": None,
+            }
+            sessions.append(current)
+            continue
+        if current is None:
+            # A left-truncated session cannot be paired with the next start.
+            continue
+        elapsed = round(1000 * (stamp - start))
+        if elapsed < 0:
+            raise ValueError("Out-of-order session events. Check the test clock.")
+        if message.startswith("ready ms="):
+            current["ready_ms"] = int(message[9:])
+        elif message.startswith("milestone "):
+            _, label, value = message.split()
+            field = label.removeprefix("name=")
+            after = current["after_ready_ms"]
+            if field == "final" or field not in after:
+                after[field] = int(value.removeprefix("ms="))
+        elif message == "probe begin":
+            current["probe_count"] += 1
+        elif message.startswith("probe state="):
+            state = message.split()[1].removeprefix("state=")
+            if current["probe_results"] == 0:
+                current["first_probe_ms"] = elapsed
+                current["first_probe_state"] = state
+            if state == "COMPLETE" and current["first_complete_probe_ms"] is None:
+                current["first_complete_probe_ms"] = elapsed
+            current["probe_results"] += 1
+            current["last_probe_ms"] = elapsed
+        elif message.startswith("finish "):
+            current["outcome"] = message.split()[1].removeprefix("reason=")
+            current["finish_ms"] = elapsed
+        elif message.startswith("exit"):
+            current["exit_ms"] = elapsed
+            current["exit_code"] = extract(r"code=(-?\d+)", message)
+            current = None
+    # The baseline only logged accepted results, so it can supply a lower bound.
+    for row in sessions:
+        row["probe_source"] = "begin" if row["probe_count"] else "results"
+        if not row["probe_count"]:
+            row["probe_count"] = row["probe_results"]
+    return sessions
+
+
 def summarize(data):
     samples = data["samples"]
     first, last = samples[0], samples[-1]
@@ -268,12 +329,22 @@ def summarize(data):
                                           for s in samples if s["ps_available"]), default=None)
     base = first["events"] or []
     events = [e for s in samples[1:] for e in (s["events"] or [])]
+    sessions = session_traces(events, first["epoch"])
+    durations = [s["exit_ms"] for s in sessions if s["exit_ms"] is not None]
+    begins = sum(msg == "probe begin" for _, msg in events)
+    results = sum(msg.startswith("probe state=") for _, msg in events)
     ready = [int(msg[9:]) for _, msg in events if msg.startswith("ready ms=")]
     first_indexes = [
         {"after_ready_ms": int(msg.split()[1][3:]), "files": int(msg.split()[2][6:])}
         for _, msg in events if msg.startswith("firstIndexed ")
     ]
     report.update({
+        "sessions": sessions,
+        "paired_start_exit_ms": sum(durations) if durations else None,
+        "paired_start_exit_median_ms": statistics.median(durations) if durations else None,
+        "rest_probe_count": begins or results,
+        "rest_probe_results": results,
+        "rest_probe_source": "begin" if begins else "results",
         "first_index_samples": first_indexes or None,
         "observed_starts": sum(msg.startswith("start") for _, msg in events),
         "observed_exits": sum(msg.startswith("exit") for _, msg in events),

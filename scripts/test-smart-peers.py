@@ -17,6 +17,7 @@ import http.client
 import json
 import os
 from pathlib import Path
+import random
 import socket
 import subprocess
 import tempfile
@@ -38,8 +39,8 @@ QUIET = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
-def wait_for(stage, predicate):
-    deadline = time.monotonic() + TIMEOUT_S
+def wait_for(stage, predicate, timeout=TIMEOUT_S):
+    deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:
             if predicate():
@@ -47,7 +48,7 @@ def wait_for(stage, predicate):
         except (OSError, http.client.HTTPException):
             pass
         time.sleep(0.5)
-    raise TimeoutError(f"{stage} did not converge within {TIMEOUT_S}s")
+    raise TimeoutError(f"{stage} did not converge within {timeout}s")
 
 
 def reserve(sockets):
@@ -84,7 +85,7 @@ class Peer:
         if not self.device or not self.key:
             raise RuntimeError("Missing generated identity")
 
-    def pair(self, other):
+    def pair(self, other, *more, send_kib=None, watcher=True):
         self.other = other
         config = self.config.getroot()
         for old in config.findall("folder"):
@@ -96,18 +97,23 @@ class Peer:
         for name in ("globalAnnounceEnabled", "localAnnounceEnabled", "relaysEnabled",
                      "natEnabled", "startBrowser", "crashReportingEnabled", "announceLANAddresses"):
             options[name] = "false"
+        if send_kib:
+            options.update(limitBandwidthInLan="true", maxSendKbps=str(send_kib))
         for name, value in options.items():
             config.find("options/" + name).text = value
 
-        device = ET.SubElement(config, "device", id=other.device, name="test-peer")
-        ET.SubElement(device, "address").text = other.listen
+        config.find("device").set("name", "test-local")
+        for i, remote in enumerate((other, *more)):
+            device = ET.SubElement(config, "device", id=remote.device, name=f"test-peer-{i}")
+            ET.SubElement(device, "address").text = remote.listen
         folder = copy.deepcopy(config.find("defaults/folder"))
         folder.attrib.update(id=FOLDER, label=FOLDER, path=str(self.folder), type="sendreceive",
-                             rescanIntervalS="30", fsWatcherEnabled="true", fsWatcherDelayS="1")
+                             rescanIntervalS="30" if watcher else "3600",
+                             fsWatcherEnabled=str(watcher).lower(), fsWatcherDelayS="1")
         for old in folder.findall("device"):
             folder.remove(old)
-        for device_id in (self.device, other.device):
-            ET.SubElement(folder, "device", id=device_id)
+        for member in (self, other, *more):
+            ET.SubElement(folder, "device", id=member.device)
         config.append(folder)
         self.config.write(self.home / "config.xml", encoding="utf-8")
 
@@ -157,12 +163,13 @@ class Peer:
                 status["error"] == "" and status["errors"] == 0 and
                 all(status[k] == 0 for k in ("needTotalItems", "needDeletes", "needBytes")))
 
-    def confirmed(self, size):
+    def confirmed(self, size, remote=None):
+        remote = remote or self.other
         connections = self.request("system/connections")["connections"]
-        if not connections.get(self.other.device, {}).get("connected") or not self.indexed(size):
+        if not connections.get(remote.device, {}).get("connected") or not self.indexed(size):
             return False
-        peer = self.request("db/completion", folder=FOLDER, device=self.other.device)
-        link = connections[self.other.device]
+        peer = self.request("db/completion", folder=FOLDER, device=remote.device)
+        link = connections[remote.device]
         connected_at = (link.get("primary") or link)["startedAt"]
         observed = self.request("db/status", folder=FOLDER)["remoteSequence"]
         scanned = self.request("stats/folder")[FOLDER]["lastScan"]
@@ -174,13 +181,14 @@ class Peer:
 
         return (peer["remoteState"] == "valid" and not link["paused"] and connected_at and
                 not connected_at.startswith("0001-") and instant(scanned) >= instant(started) and
-                observed.get(self.other.device) == peer["sequence"] >= 0 and
+                observed.get(remote.device) == peer["sequence"] >= 0 and
                 all(peer[k] == 0 for k in ("needItems", "needDeletes", "needBytes")))
 
 
 def run(binary, root):
     started = time.monotonic()
     expected = {}
+    absent = set()
     with ExitStack() as cleanup:
         with ExitStack() as sockets:
             local = Peer(root, "local", binary, sockets)
@@ -199,7 +207,8 @@ def run(binary, root):
 
         def check(stage):
             wait_for(stage, lambda: all(
-                peer.confirmed(len(expected)) and manifest(peer.folder) == expected
+                peer.confirmed(len(expected)) and manifest(peer.folder) == expected and
+                all(not (peer.folder / name).exists() for name in absent)
                 for peer in (local, nas)))
             print(f"{time.monotonic()-started:.1f}s {stage} files={len(expected)} "
                   f"manifest_sha256={digest(expected)}", flush=True)
@@ -226,6 +235,7 @@ def run(binary, root):
             expected[new] = expected.pop(old)
             (peer.folder / deleted).unlink()
             del expected[deleted]
+            absent.update((old, deleted))
             check("local-rename-delete" if peer is local else "peer-rename-delete")
 
         nas.stop()
@@ -236,9 +246,132 @@ def run(binary, root):
     print("Both isolated processes stopped.", flush=True)
 
 
+def extended(binary, root, soak):
+    """A star: the phone analogue can speak to either target, which cannot speak to one another."""
+    started = time.monotonic()
+    expected, deleted = {}, set()
+    with ExitStack() as cleanup:
+        with ExitStack() as sockets:
+            local, nas, laptop = (Peer(root, name, binary, sockets)
+                                  for name in ("hub", "storage", "laptop"))
+            peers = (local, nas, laptop)
+            if len({p.device for p in peers}) != len(peers):
+                raise RuntimeError("Duplicate test identity")
+            local.pair(nas, laptop)
+            nas.pair(local, send_kib=128)
+            # This target deliberately withholds one local edit from its index.
+            laptop.pair(local, watcher=False)
+            for p in peers:
+                cleanup.callback(p.stop)
+
+        def record(stage):
+            print(f"{time.monotonic()-started:.1f}s {stage} files={len(expected)} "
+                  f"manifest_sha256={digest(expected)}", flush=True)
+
+        def add(p, name, payload, atomic=False):
+            path = p.folder / name
+            if atomic:
+                stage = p.home / "stage"
+                stage.write_bytes(payload)
+                os.replace(stage, path)
+            else:
+                path.write_bytes(payload)
+            expected[name] = hashlib.sha256(payload).hexdigest()
+
+        def matches(p):
+            return (manifest(p.folder) == expected and
+                    all(not (p.folder / name).exists() for name in deleted))
+
+        def verify(stage, *targets, timeout=TIMEOUT_S):
+            def complete():
+                return (all(p.confirmed(len(expected)) and local.confirmed(len(expected), p)
+                            for p in targets) and all(matches(p) for p in (local, *targets)))
+            wait_for(stage, complete, timeout)
+            record(stage)
+
+        def disconnected(p):
+            link = local.request("system/connections")["connections"].get(p.device, {})
+            if link.get("connected"):
+                return False
+            state = local.request("db/completion", folder=FOLDER, device=p.device)["remoteState"]
+            return state != "valid" and not local.confirmed(len(expected), p)
+
+        add(local, "same.bin", b"initial")
+        add(local, "empty.bin", b"")
+        for p in peers:
+            p.start()
+        verify("all-online", nas, laptop)
+        # Close and rewrite one path repeatedly for longer than the watcher delay.
+        writes = 130 if soak else 50
+        for i in range(writes):
+            add(local, "same.bin", f"version-{i:02d}".encode() * 100)
+            time.sleep(0.5 if soak else 0.06)
+        verify(f"{writes}-writes-one-path", nas, laptop)
+        replacement = b"z" * (nas.folder / "same.bin").stat().st_size
+        add(nas, "same.bin", replacement, atomic=True)
+        verify("same-size-atomic-replace", nas, laptop)
+        add(laptop, "late.bin", b"not-yet-scanned")
+        # A valid peer completion can only cover the indexed version. Prove that
+        # the independent manifest check rejects the intentionally stale index.
+        time.sleep(65 if soak else 5)
+        if matches(local) or not local.confirmed(len(expected) - 1, laptop):
+            raise RuntimeError("Delayed-index control did not reproduce")
+        print("Delayed index: previous REST completion rejected by manifest", flush=True)
+        laptop.request("db/scan", "POST", folder=FOLDER, sub="late.bin")
+        verify("after-delayed-index", nas, laptop)
+
+        laptop.stop()
+        wait_for("laptop disconnect", lambda: disconnected(laptop))
+        add(nas, "online.bin", b"while laptop offline")
+        (local.folder / "empty.bin").unlink()
+        del expected["empty.bin"]
+        deleted.add("empty.bin")
+        verify("NAS-online-laptop-offline", nas)
+        if not disconnected(laptop) or matches(laptop):
+            raise RuntimeError("Missing laptop was counted as complete")
+        nas.stop()
+        wait_for("NAS disconnect", lambda: disconnected(nas))
+        offline_checks = 13 if soak else 10
+        for _ in range(offline_checks):
+            if not all(disconnected(p) for p in (nas, laptop)):
+                raise RuntimeError("Offline peer reported as connected")
+            time.sleep(10 if soak else 1)
+        print(f"Both peers offline: {offline_checks} consecutive negative checks", flush=True)
+        for i in range(2):
+            add(local, f"queued-{i}.bin", bytes([i]))
+            nas.start()
+            verify(f"reconnect-{i + 1}", nas)
+            nas.stop()
+            wait_for("disconnect", lambda: disconnected(nas))
+        nas.start()
+        laptop.start()
+        verify("offline-target-caught-up", nas, laptop)
+
+        options = nas.request("config/options")
+        if not options["limitBandwidthInLan"] or options["maxSendKbps"] != 128:
+            raise RuntimeError("Fixture rate limit inactive")
+        begin = time.monotonic()
+        mib = 16 if soak else 8
+        add(nas, "slow.bin", random.Random(723).randbytes(mib * 1024 * 1024), atomic=True)
+        wait_for("slow transfer in progress", lambda:
+                 local.request("db/status", folder=FOLDER)["needBytes"] > 0)
+        if local.confirmed(len(expected), nas):
+            raise RuntimeError("Incomplete download appeared confirmed")
+        verify(f"slow-{mib}MiB", nas, laptop, timeout=300)
+        elapsed = time.monotonic() - begin
+        if elapsed < (120 if soak else 10):
+            raise RuntimeError("Rate limit did not measurably slow transfer")
+        print(f"{mib} MiB at configured 128 KiB/s, both destinations verified in {elapsed:.1f}s", flush=True)
+    print("All three isolated processes stopped.", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", required=True, type=Path)
+    parser.add_argument("--extended", action="store_true",
+                        help="also run the independent three-peer and rate-limited cases")
+    parser.add_argument("--soak", action="store_true",
+                        help="include the extended cases with >60s writes and >120s offline and slow transfer")
     args = parser.parse_args()
     binary = args.binary.resolve(strict=True)
     with tempfile.TemporaryDirectory(prefix="noxfold-fixture-") as tmp:
@@ -246,6 +379,8 @@ def main():
                                           timeout=15).split()[1]
         print(f"Syncthing {version} / two host cores / loopback", flush=True)
         run(binary, Path(tmp))
+        if args.extended or args.soak:
+            extended(binary, Path(tmp), args.soak)
     print("Temporary homes removed.", flush=True)
 
 
