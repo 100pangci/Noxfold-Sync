@@ -499,4 +499,27 @@ class SmartPolicyTest {
         assertFalse(held || policy.requested || policy.pending)
     }
 
+
+    @Test fun advancingIndexDoesNotReplenishTheEarlyProbeBudget() = with(Rig()) {
+        launch()
+        val start = time
+        probe(State.OFFLINE)
+        var reads = 0
+        for (tick in 1L..600L) {
+            time = start + tick * 1000L
+            if (tick % 3 == 0L) {
+                policy.invalidate(activityOnly = true)
+                policy.peerHint()
+            }
+            if (policy.wakeAt <= time) {
+                reads++
+                policy.beginProbe()
+                probe(State.ACTIVE, progress = tick / 3, revision = tick)
+            }
+        }
+        assertTrue("unbounded probe count $reads",
+            reads in 1..(SmartPolicy.MAX_RECHECKS + 600_000L / SmartPolicy.BUSY_SAMPLE))
+        assertTrue(stops.isEmpty())
+    }
+
 }

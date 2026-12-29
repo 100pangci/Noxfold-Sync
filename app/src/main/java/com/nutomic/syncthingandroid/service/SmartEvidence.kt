@@ -110,6 +110,21 @@ private data class Index(val sequence: Long, val need: Need, val connection: Str
 }
 
 private data class Share(val folder: String, val device: String? = null)
+
+/** Only positive activity evidence may survive a partial read. Never publish
+ * completions, recover scans or acknowledge targets from a timed-out sample. */
+private class ObservedWork {
+    val indexes = mutableMapOf<Share, Index>()
+    var busy = false
+    var waiting = false
+    var files = 0L
+
+    fun incomplete() = Sample(when {
+        busy -> SmartEvidence.State.ACTIVE
+        waiting -> SmartEvidence.State.WAITING
+        else -> SmartEvidence.State.FAILED
+    }, files, indexes)
+}
 private data class Sample(
     val state: SmartEvidence.State,
     val files: Long,
@@ -276,10 +291,16 @@ internal class SmartProbe {
     }
 
     @Synchronized
-    fun takeCompletions(evidence: SmartEvidence, eligible: (String) -> Boolean = { true }): Map<String, String> {
+    fun takeCompletions(
+        evidence: SmartEvidence,
+        folders: Set<String> = evidence.completeFolders,
+    ): Map<String, String> {
         if (evidence !== confirmed || evidence.revision != revision) return emptyMap()
-        return received.filterKeys { it in evidence.completeFolders && eligible(it) }
-            .also { received.keys.removeAll(it.keys) }
+        return buildMap {
+            for (id in folders) {
+                if (id in evidence.completeFolders) received.remove(id)?.let { put(id, it) }
+            }
+        }
     }
 
     suspend fun read(
@@ -288,9 +309,10 @@ internal class SmartProbe {
     ): SmartEvidence = probes.withLock {
         val start = revision
         val targets = synchronized(this) { scope?.takeUnless { staleConfig } }
+        val observed = ObservedWork()
         val sample = try {
             withTimeoutOrNull(PROBE_TIMEOUT_MS) {
-                targets?.let { sample(it, startedAt, get) }
+                targets?.let { sample(it, startedAt, observed, get) }
             }
         } catch (ex: CancellationException) {
             throw ex
@@ -308,7 +330,7 @@ internal class SmartProbe {
             sample?.verifiedScans?.forEach { scanFailures.remove(it) }
             // The transient repair acknowledgement is not a new index or a new connection.
             val current = sample?.copy(verifiedScans = emptySet())
-                ?: Sample(SmartEvidence.State.FAILED, 0L, emptyMap())
+                ?: observed.incomplete()
             val old = previous
             if (old != current) {
                 revision++
@@ -327,15 +349,13 @@ internal class SmartProbe {
     private suspend fun sample(
         targets: Map<String, SmartTarget>,
         startedAt: String?,
+        observed: ObservedWork,
         get: suspend (String, Map<String, String>) -> String,
     ): Sample {
         if (targets.isEmpty()) return Sample(SmartEvidence.State.EMPTY, 0L, emptyMap())
         val connected = json.decodeFromString<Connections>(get(ApiClient.URI_CONNECTIONS, emptyMap()))
             .connections.filterValues { it.connected && !it.paused }
-        val indexes = mutableMapOf<Share, Index>()
-        var count = 0L
-        var busy = false
-        var waiting = false
+        val indexes = observed.indexes
         var offline = false
         var failed = false
         var done = false
@@ -360,15 +380,18 @@ internal class SmartProbe {
             var healthy = false
             var receiving = false
             if (status != null) {
-                count += status.localFiles
+                observed.files += status.localFiles
                 val local = Need(status.needTotalItems, status.needDeletes, status.needBytes)
                 indexes[Share(folder)] = Index(status.sequence, local)
                 if (status.state in BUSY) {
-                    busy = true
+                    observed.busy = true
                     continue
                 }
                 receiving = receives && !local.empty
-                healthy = status.state == "idle" && status.error.isBlank() && status.errors == 0L
+                val seenLocal = synchronized(this) { counters[Share(folder) to "LocalIndexUpdated"] ?: 0L }
+                if (status.sequence < seenLocal) observed.waiting = true
+                healthy = status.sequence >= seenLocal &&
+                    status.state == "idle" && status.error.isBlank() && status.errors == 0L
                 if (healthy && synchronized(this) { folder !in scanned }) {
                     if (stats == null) stats = readMember<Map<String, ScanStats>> {
                         get("/rest/stats/folder", emptyMap())
@@ -416,7 +439,7 @@ internal class SmartProbe {
                 if (connection.isBlank() || connection.startsWith("0001-") || peer.sequence < seen ||
                     status != null && status.remoteSequence[device] != peer.sequence ||
                     receiving || sends && !remote.empty) {
-                    waiting = true
+                    observed.waiting = true
                     all = false
                     missing(device)
                 } else if (healthy) done = true else missing(device)
@@ -424,15 +447,15 @@ internal class SmartProbe {
             if (all) complete.add(folder)
         }
         val state = when {
-            busy -> SmartEvidence.State.ACTIVE
-            waiting -> SmartEvidence.State.WAITING
+            observed.busy -> SmartEvidence.State.ACTIVE
+            observed.waiting -> SmartEvidence.State.WAITING
             done && (failed || offline) -> SmartEvidence.State.PARTIAL
             failed -> SmartEvidence.State.FAILED
             offline -> SmartEvidence.State.OFFLINE
             done -> SmartEvidence.State.COMPLETE
             else -> SmartEvidence.State.FAILED
         }
-        return Sample(state, count, indexes, unresolved, complete, recovered)
+        return Sample(state, observed.files, indexes, unresolved, complete, recovered)
     }
 
     // A stopped or broken folder can return an error while another is still transferring.

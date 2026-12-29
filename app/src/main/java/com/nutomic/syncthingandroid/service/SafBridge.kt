@@ -44,13 +44,14 @@ import kotlinx.serialization.encodeToString
  * they are never forwarded to the provider and never treated as provider removals.
  */
 internal fun isSyncthingInternalName(name: String): Boolean {
+    // Match lib/fs.IsTemporary on the basename. Embedded text is part of a user filename.
     return name == ".stfolder" || name == ".stignore" || name == ".stversions" ||
-        name.startsWith(".syncthing.") || name.contains(".syncthing.")
+        name.startsWith(".syncthing.") || name.startsWith("~syncthing~")
 }
 
-/** The version archive is local-only but must never be removed as disposable metadata. */
+/** Local versions and retained backups from uncertain replacements may contain the only good copy. */
 internal fun isDisposableBridgeMetadata(name: String): Boolean =
-    name != ".stversions" && isSyncthingInternalName(name)
+    name != ".stversions" && !name.startsWith(".syncthing.saf-bridge-") && isSyncthingInternalName(name)
 
 /**
  * Recursive snapshot of a forwarded directory, RELATIVE paths -> [SafBridge.NodeInfo].
@@ -1191,9 +1192,12 @@ class SafBridge internal constructor(
                         }
                     }
                     val appliedFwd = applyToForwardedDir(plan, tree)
-                    val appliedSaf = applyToSaf(plan)
+                    val verifiedUploads = HashMap<String, NodeInfo>()
+                    val appliedSaf = applyToSaf(plan, verifiedUploads)
                     if (!plan.fullyApplied(appliedFwd, appliedSaf)) complete = false
-                    val verified = MirrorMerge.verifiedResult(plan, appliedFwd, appliedSaf, mergeBaseline)
+                    val verified = MirrorMerge.verifiedResult(
+                        plan, appliedFwd, appliedSaf, mergeBaseline, verifiedUploads
+                    )
                     replaceScope(updated, scan.scope, verified)
                     appliedForwardedAny = appliedForwardedAny || appliedFwd.isNotEmpty()
                     hasWork = hasWork || plan.hasWork()
@@ -1512,7 +1516,10 @@ class SafBridge internal constructor(
          * Applies the forwarded-dir->provider part of [plan]; paths in the returned
          * set reached the target state on the provider side.
          */
-        private fun applyToSaf(plan: MirrorMerge.Plan): Set<String> {
+        private fun applyToSaf(
+            plan: MirrorMerge.Plan,
+            verifiedUploads: MutableMap<String, NodeInfo>,
+        ): Set<String> {
             val applied = HashSet<String>()
             for (path in plan.deleteInSaf) {
                 if (!isCurrent(this@Bridge)) {
@@ -1557,6 +1564,9 @@ class SafBridge internal constructor(
                                 plan.safAtScan[path],
                             )
                         ) {
+                            // Provider mtimes are unknown after a write. Retain the verified hash
+                            // so an immediate, equal-length edit is visible on the very next pass.
+                            verifiedUploads[path] = verifiedSourceInfo.copy(mtime = 0L)
                             applied.add(path)
                         } else {
                             Log.w(TAG, "applyToSaf: Failed to write")
@@ -1640,6 +1650,7 @@ internal object MirrorMerge {
         appliedFwd: Set<String>,
         appliedSaf: Set<String>,
         baseline: Map<String, SafBridge.NodeInfo>,
+        verifiedUploads: Map<String, SafBridge.NodeInfo> = emptyMap(),
     ): Map<String, SafBridge.NodeInfo> {
         val touchedFwd = (plan.deleteInForwarded + plan.makeDirsInForwarded +
             plan.copyToForwarded.map { it.first }).toSet()
@@ -1660,7 +1671,7 @@ internal object MirrorMerge {
             if ((!touchedFwd.contains(path) || appliedFwd.contains(path)) &&
                 (!touchedSaf.contains(path) || appliedSaf.contains(path))
             ) {
-                val target = plan.result[path]
+                val target = verifiedUploads[path] ?: plan.result[path]
                 if (target == null) {
                     result.remove(path)
                 } else {
@@ -2153,11 +2164,12 @@ internal class DocumentFileSafTree(private val context: Context, treeUri: Uri) :
                 }
                 stagedInstalled = true
                 val installed = parent.findFile(name)
-                val verified = installed != null && !installed.isDirectory &&
+                val verified = installed != null && installed.uri == staged.uri && !installed.isDirectory &&
                     documentContentHash(installed) == sourceInfo.contentHash
                 if (!verified) {
-                    installed?.delete()
-                    backup?.renameTo(name)
+                    // A provider can pick a different name, or another writer can replace
+                    // this document immediately after rename. Never unlink by name or
+                    // restore over unverified content. Keep the previous copy for recovery.
                     return false
                 }
                 if (backup?.isDirectory == true) {

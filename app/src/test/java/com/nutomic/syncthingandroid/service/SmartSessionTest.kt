@@ -346,4 +346,46 @@ class SmartSessionTest {
         assertTrue(app.getSystemService(JobScheduler::class.java)!!.allPendingJobs.isEmpty())
     }
 
+
+    @Test fun workDuringFirstCompletionDefersTheSecondUntilReverified() = runBlocking {
+        val api = RestApi(service, java.net.URL("http://127.0.0.1:8384/"), "fixture", {}, {})
+        val peer = Device(deviceID = "peer")
+        val folders = listOf("a", "b").map { id ->
+            prefs.edit().putBoolean(Constants.DYN_PREF_OBJECT_FOLDER_RUN_SCRIPT(id), true).apply()
+            Folder(id = id, path = "/$id").apply { addDevice(peer) }
+        }.toMutableList()
+        ReflectionHelpers.setField(api, "config", ApiConfig(folders = folders, devices = mutableListOf(peer)))
+        ReflectionHelpers.setField(api, "localDeviceId", "local")
+        api.smartMonitoring = true
+        val probe = ReflectionHelpers.getField<SmartProbe>(api, "probe")
+        val scripts = mutableListOf<String>()
+        fun send(type: String, id: String) {
+            val data = json.parseToJsonElement("""{"folder":"$id","device":"peer","items":1,"sequence":1}""")
+            api.recordSmartEvent(Event(type = type, data = data.jsonObject))
+        }
+        suspend fun evidence() = probe.read("2026-01-01T00:00:00Z") { path, _ ->
+            when (path) {
+                "/rest/system/connections" -> """{"connections":{"peer":{"connected":true,"paused":false,"startedAt":"2026-01-01T00:00:01Z"}}}"""
+                "/rest/db/status" -> """{"state":"idle","error":"","errors":0,"sequence":3,
+                    "remoteSequence":{"peer":1},"needTotalItems":0,"needDeletes":0,"needBytes":0,"localFiles":1}"""
+                "/rest/stats/folder" -> """{"a":{"lastScan":"2026-01-01T00:00:01Z"},"b":{"lastScan":"2026-01-01T00:00:01Z"}}"""
+                "/rest/db/completion" -> """{"remoteState":"valid","sequence":1,"needItems":0,"needDeletes":0,"needBytes":0}"""
+                else -> error("Unexpected call")
+            }
+        }
+        send("RemoteIndexUpdated", "a")
+        send("RemoteIndexUpdated", "b")
+        api.completionScript = { path, _ ->
+            scripts.add(path)
+            if (scripts.size == 1) send("ItemStarted", "b")
+        }
+        api.confirmSmartCompletion(evidence())
+        assertEquals(listOf("/a/.stfolder"), scripts)
+        send("ItemFinished", "b")
+        repeat(2) { api.confirmSmartCompletion(evidence()) }
+        assertEquals(listOf("/a/.stfolder", "/b/.stfolder"), scripts)
+        val broadcasts = shadowOf(app).broadcastIntents.filter { it.action == ".ACTION_NOTIFY_FOLDER_SYNC_COMPLETE" }
+        assertEquals(listOf("a", "b"), broadcasts.map { it.getStringExtra("folderId") })
+    }
+
 }

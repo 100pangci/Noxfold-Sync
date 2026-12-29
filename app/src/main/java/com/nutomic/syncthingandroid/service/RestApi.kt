@@ -314,16 +314,16 @@ class RestApi(
     }
 
     /** Called by the scheduler after the final generation, policy and SAF checks. */
-    suspend fun confirmSmartCompletion(evidence: SmartEvidence) {
+    suspend fun confirmSmartCompletion(evidence: SmartEvidence, current: () -> Boolean = { true }) {
         val bridge = (context.applicationContext as SyncthingApp).safBridge
-        val eligible = evidence.completeFolders.filterTo(hashSetOf()) { id ->
-            val folder = findFolderReadonly(id)
-            folder != null && !folder.paused && bridge.writebackConfirmed(folder.path)
-        }
-        val confirmed = probe?.takeCompletions(evidence) { it in eligible } ?: return
-        for ((id, device) in confirmed) {
+        // The preceding script may have changed another folder or the session.
+        // Consume only the action about to be handed off. Keep the rest for revalidation.
+        for (id in evidence.completeFolders) {
+            if (!current() || hasShutdown || smartRevision != evidence.revision) return
             val folder = findFolderReadonly(id) ?: continue
-            if (folder.paused || folder.getDevice(device) == null) continue
+            if (folder.paused || !bridge.writebackConfirmed(folder.path)) continue
+            val device = probe?.takeCompletions(evidence, setOf(id))?.get(id) ?: continue
+            if (folder.getDevice(device) == null) continue
             localCompletion.setRemoteIndexUpdated(id, false)
             // A successful handoff must finish before shutdown cancels the API scope.
             withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {

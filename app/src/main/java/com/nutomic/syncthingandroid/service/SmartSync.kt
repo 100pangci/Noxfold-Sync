@@ -522,7 +522,10 @@ internal class SmartSync(
                     scanTimed = true
                 }
                 if (transferring && !overlap.isNotEmpty && scanJob?.isActive != true)
-                    watcher.releaseAfterHandoff()
+                    watcher.releaseAfterHandoff(
+                        folderList.filter { it.fsWatcherEnabled }.maxOfOrNull { it.fsWatcherDelayS } ?: 0f,
+                        policy.settings.idleMs,
+                    )
                 val wrongUid = AppPrefs.getRunAsRoot(prefs) && !AppPrefs.getLastCoreRunAsRoot(prefs)
                 if (wrongUid) {
                     rootDenied = true
@@ -538,7 +541,11 @@ internal class SmartSync(
                     api.smartProgress == e.progress && watcher.revision.get() == revision &&
                     !watcher.hasUndelivered && !service.protectSession) {
                     if (!wrongUid && (result == SmartPolicy.Result.SUCCESS || result == SmartPolicy.Result.PARTIAL))
-                        api.confirmSmartCompletion(e)
+                        api.confirmSmartCompletion(e) {
+                            token == epoch && api === readyApi && policy.generation == generation &&
+                                !watcher.hasUndelivered && watcher.revision.get() == revision &&
+                                !service.protectSession && monitor.stillAllowed()
+                        }
                     if (token != epoch || api !== readyApi) return@launch
                     if (policy.generation != generation || api.smartRevision != e.revision ||
                         api.smartProgress != e.progress || watcher.hasUndelivered ||

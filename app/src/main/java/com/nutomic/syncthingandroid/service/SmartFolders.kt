@@ -97,8 +97,12 @@ internal class SmartFolders(
     private var delivered = 0L
     val hasUndelivered get() = delivered != revision.get()
 
-    fun releaseAfterHandoff(): Boolean = synchronized(hints) {
-        if (hasUndelivered) return false
+    fun releaseAfterHandoff(nativeDelaySeconds: Float, quietMs: Long): Boolean = synchronized(hints) {
+        // An active transfer in A must not hide writes in B. Keep the overlap
+        // when waiting a complete watcher tick plus a delayed flush can span
+        // the entire idle period. Unknown delays cannot prove a safe handoff.
+        if (hasUndelivered || !nativeDelaySeconds.isFinite() || nativeDelaySeconds < 0 ||
+            nativeDelaySeconds * 2_000 >= quietMs) return false
         clear()
         true
     }

@@ -268,10 +268,8 @@ internal class SmartPolicy(
         val now = clock()
         unresolved = e.unresolved
         if (e.progress != progress) {
-            if (e.progress > 0) {
-                progressAt = now
-                rechecks = 0
-            }
+            // A stream of index updates is progress, not a new probe budget.
+            if (e.progress > 0) progressAt = now
             progress = e.progress
             invalidate()
         }

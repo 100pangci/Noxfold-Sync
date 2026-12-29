@@ -298,4 +298,42 @@ class SmartEvidenceTest {
         assertTrue(probe.takeCompletions(partial).isEmpty())
     }
 
+
+    @Test fun totalProbeTimeoutCannotHideAnEarlierScanOrRemotePull() = runTest {
+        probe.configure(listOf(share, share.copy(id = "b", path = "/b")))
+        suspend fun sample(scanning: Boolean, remaining: Long): SmartEvidence =
+            probe.read("2026-10-01T10:00:00Z") { path, args ->
+                if (args["folder"] == "b") awaitCancellation()
+                when (path) {
+                    ApiClient.URI_CONNECTIONS -> links
+                    ApiClient.URI_DB_STATUS -> if (scanning) local.replace("idle", "scanning") else local
+                    ApiClient.URI_DB_COMPLETION -> peer.replace("\"needBytes\":0", "\"needBytes\":$remaining")
+                    "/rest/stats/folder" -> """{"a":{"lastScan":"2026-10-01T10:01:00Z"}}"""
+                    else -> error("Unexpected request")
+                }
+            }
+        assertEquals(State.ACTIVE, sample(true, 0).state)
+        val initial = sample(false, 1024)
+        assertEquals(State.WAITING, initial.state)
+        val moving = sample(false, 950)
+        assertEquals(State.WAITING, moving.state)
+        assertTrue(moving.progress > initial.progress)
+        assertTrue(moving.completeFolders.isEmpty())
+        assertEquals(State.FAILED, sample(false, 0).state)
+        assertEquals(State.COMPLETE, read().state)
+    }
+
+
+    @Test fun olderLocalStatusCannotConfirmANewerIndexEvent() = runTest {
+        assertTrue(event("LocalIndexUpdated", """{"folder":"a","sequence":45,"items":1}"""))
+        repeat(2) {
+            val stale = read()
+            assertEquals(State.WAITING, stale.state)
+            assertTrue(stale.completeFolders.isEmpty())
+        }
+        val fresh = local.replace("44","45")
+        assertEquals(State.WAITING, read(fresh, peer.replace("\"needItems\":0","\"needItems\":1")).state)
+        assertEquals(State.COMPLETE, read(fresh).state)
+    }
+
 }

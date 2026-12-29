@@ -97,6 +97,33 @@ class SmartSafBridgeTest {
     }
 
     @Test
+    fun sameSizeProviderEditImmediatelyAfterWritebackSurvivesTwoChecks() = runTest {
+        val bridge = SafBridge(context, StandardTestDispatcher(testScheduler)) { provider }
+        val local = File(bridge.register(uri))
+        val item = File(local, "item")
+        bridge.setSmartSleeping(true)
+        bridge.startAll()
+        try {
+            assertTrue(bridge.prepareSmartStart())
+            assertTrue(File(local, ".stfolder").mkdirs())
+            item.writeText("remote")
+            assertFalse(bridge.verifySmartIdle())
+            assertEquals("remote", provider.files[item.name])
+
+            // The provider has no reliable mtime and the user edits before a second pass.
+            provider.files[item.name] = "edited"
+            repeat(2) { bridge.verifySmartIdle() }
+            assertEquals("edited", provider.files[item.name])
+            assertEquals("edited", item.readText())
+            assertEquals(1, provider.writes)
+            assertTrue(bridge.writebackConfirmed(local.absolutePath))
+        } finally {
+            bridge.stopAll()
+            bridge.unregister(local.absolutePath)
+        }
+    }
+
+    @Test
     fun mixedSessionNeedsIntactMarkerAndExactVerifiedMirrorAfterProviderFailure() = runTest {
         val bridge = SafBridge(context, StandardTestDispatcher(testScheduler)) { provider }
         val path = bridge.register(uri)

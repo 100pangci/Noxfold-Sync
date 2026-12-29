@@ -57,6 +57,31 @@ class SafDocumentsProviderTest {
     }
 
     @Test
+    fun concurrentEditAfterRenameSurvivesFailedVerification() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val (provider, uri) = install(context)
+        val saf = DocumentFileSafTree(context, uri)
+        val target = fixture.newFile("item.bin").apply { writeText("baseline") }
+        val expected = saf.scan().getValue(target.name)
+        val replacement = "remote".toByteArray()
+        val source = SafBridge.NodeInfo(
+            isDir = false,
+            size = replacement.size.toLong(),
+            contentHash = ContentHasher.sha256(replacement.inputStream()),
+        )
+        provider.afterRename = { destination ->
+            if (destination == target) {
+                provider.afterRename = null
+                destination.writeText("concurrent edit")
+            }
+        }
+
+        assertFalse(saf.writeFile(target.name, replacement.inputStream(), source, expected))
+        assertEquals("concurrent edit", target.readText())
+        assertEquals("baseline", fixture.root.listFiles()!!.single { it != target }.readText())
+    }
+
+    @Test
     fun loadingAndErrorCursorsCannotActAsDeletionEvidence() {
         val context: Context = ApplicationProvider.getApplicationContext()
         val (provider, uri) = install(context)
@@ -122,6 +147,7 @@ class SafDocumentsProviderTest {
     private class FixtureProvider(private val folder: File) : DocumentsProvider() {
         var status: Bundle? = null
         var writesAllowed = true
+        var afterRename: ((File) -> Unit)? = null
         val actions = mutableListOf<String>()
         override fun onCreate() = true
 
@@ -172,6 +198,7 @@ class SafDocumentsProviderTest {
             actions += "rename"
             val destination = target(displayName)
             if (destination.exists() || !resolve(documentId).renameTo(destination)) throw FileNotFoundException()
+            afterRename?.invoke(destination)
             return displayName
         }
 
