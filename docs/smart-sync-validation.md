@@ -2,6 +2,37 @@
 
 2026-12-29 在 Windows amd64 上，从 `main` 的 `8225dd0025e7e36bf5d16fc557d3e046a9f00914` 开始验证。应用版本为 2.2.0.1，最低 API 26，目标 API 37。原生子模块为 Syncthing v2.2.0，提交 `4c7658921531133bfcb7f73679bf4263555d5332`，沿用仓库补丁。
 
+## PR #11 收尾记录
+
+审查和实际起点均为 `8ce5527e`，没有重置分支。应用仍为 2.2.0.1，子模块仍为 `4c765892`。首轮同机修后取 `2e7cfee9`，后续维护和压力测试修订为 `600ce6f0` 与 `7b8bba87`。下文保留上轮记录。下面各项均在 2026-12-29 至 30 重新执行。
+
+| 项目 | 实测结果与范围 |
+| --- | --- |
+| 旧版失败复现 | 在单独展开的审查版上加回能编译的回归用例，定向 68 项中 13 项失败。包括导入回滚后 A 复活或 B 丢失、固定窗口修改、开机退出判定、条件暂停、首探离线后的复查、混合目标退避、同名写入及扫描状态。仅说明相应夹具能复现，未在真实资料上做试验 |
+| 故障注入 | 交叉审查另跑了两组定向回归。第一组 36 项中 4 项失败，包含并发编辑、等长内容变化、REST 总时限和过期本地序号。修正后第二组 70 项中仅新增的 2 项失败，分别是 10 分钟索引推进导致 199 次复查，以及首个脚本执行期间误消费第二个目录的完成动作。后续完整套件均已覆盖 |
+| 最终 Debug 单测 | 49 类共 412 项全部通过。相对审查版 349 项净增 63 项。错误、失败、跳过均为 0。包括 2 个虚拟 24 小时序列、Robolectric、MockWebServer、真实事件分发和可控的核心执行回调 |
+| 主机采集测试 | 14 项通过，较上次净增 5。Windows 本机双端 5 个阶段与扩展三端 9 个阶段均通过，详见[双端实测](smart-sync-peer-check.md) |
+| Debug 和 Release | 使用下方 Windows 命令。强制重编原生核心通过，四种 ABI 均生成。两种 Lint 各 0 错误、85 警告、7 提示。Debug 为两个 64 位 ABI，Release 使用 R8 和资源裁剪，含通用 APK 和四个分包。六份本地产物使用 apksigner 确认为未签名，仅对隔离的 Debug 副本使用临时 v2/v3 签名。既有正式签名文件保持原哈希 |
+
+### 变更和回归定位
+
+| 问题 | 修复位置 | 回归入口 |
+| --- | --- | --- |
+| 导入、取消、进程中断、回滚失败 | `BackupConfig` 检查实际加载必要字段，`ConfigBackupManager`、`ImportJournal`、`SyncthingService` 在维护边界处理文件及偏好事务 | `ConfigBackupTransactionsTest`、`ConfigBackupXmlTest`、`SmartSafBridgeTest` |
+| SAF 写回、旧映射迟到、标记与同名冲突 | `SafBridge` 核对物理目录、授权 URI、文件夹 ID 和实际标记，保留本机恢复信息和已验证上传哈希，无法确定的替换保留副本 | `SafDocumentsProviderTest`、`AtomicFileCopyTest`、`SmartSafBridgeTest` |
+| 握手、重复探测、多个共享 | `EventPoller`、`SmartProbe`、`SmartPolicy`、`SmartSync` 将首探、提前复查与绝对截止分开，保留失败共享的有限退避。每轮最多三次提前复查，丢事件可在初次离线后补查一次。真实进度延长活动保护，不补充提前探测预算 | `SmartPolicyTest`、`SmartSessionTest`、`SmartEvidenceTest` |
+| 过期完成动作和扫描 | `RestApi` 逐目录重新核实并等待动作交接。索引事件必须匹配当前会话且有晚于变化的扫描边界才消去同名提示。按范围、票号和后续干净状态确认失败修复 | `SmartFoldersTest`、`SmartEvidenceTest`、`SmartSessionTest` |
+| 手动与自动暂停 | `ConditionalPauses` 序列化读写和确认，编辑器显示用户意图。导出副本去掉可归因的临时暂停，导入按本机条件执行 | `RunConditionMonitorTest`、`RestApiTest` |
+| 退出与重启、窗口重算 | `JobUtils`、`BootReceiver`、`SyncTriggerJobService`、`RunConditionMonitor` 用本次开机、模式代次和原窗口起点校验触发 | `SmartJobsTest`、`SmartSessionTest` |
+
+**保守处理的情况**包括无法确认重启、外部编辑器没有提供中间状态、旧备份来源不明的暂停、变更的目录身份、标记不可见和异常整树为空。系统不给开机计数且单调时钟未回退时，主动打开恢复。无法区分同一有效暂停位的两次外部操作时，需在应用编辑器确认。若删除 Provider 最后一项会导致整棵镜像清空，自动传播可能暂缓，需人工核实。双向同时改写同一路径仍采用既有合并规则。模拟断电式重建不代表硬件断电验证。
+
+### 本轮 Android 设备界限
+
+Android 17 真机使用单独的 Debug 包及测试身份，完成旧版至 `2e7cfee9` 的覆盖安装、普通目录 304 文件双端校验和三对独立冷启动。真实独立 DocumentsProvider 的持久读写、跨进程复查、撤权通过。按用户要求提前交还设备，息屏自然周期尝试约 24 分 30 秒，未到目标时间。没有运行最终 `7b8bba87` 在设备上的完整应用测试、Root、真实双向桥接、混合、断电、跨网络和长测。详见[本轮设备记录](smart-sync-peer-check.md)和[时序对照](smart-sync-power.md)。
+
+下文的 349 项、旧 APK、手机端 300 文件与缩时结果属于前次验证。
+
 ## 构建和自动化
 
 使用 Temurin JDK 21、Android SDK 37、NDK 30.0.16248370 和 Go 1.27.4。以下命令适用于依赖已缓存、设置好 SDK 和 Go 且没有配置签名的检出目录。首次准备依赖时去掉 `--offline`。Android 原生库先单独构建，后续 Gradle 调用复用产物。CI 使用的密钥不参与本次验证。

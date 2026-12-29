@@ -49,6 +49,8 @@ In **Settings → Run conditions**, leave both schedules off to keep the core ru
 
 For a phone backing up to an always-on NAS, allow your home Wi-Fi, select its SSID and turn on smart sync. Local changes are batched for 15 seconds. Joining the allowed network also triggers a check. The core sleeps after 60 idle seconds and a final verification. If no shared peer is available, it normally waits two minutes and retries later. Below 20% battery it waits unless charging. Use the **Sync once** Quick Settings tile for a manual check within your run conditions.
 
+An available NAS can receive new photos even while an offline laptop waits for a retry. Connecting prompts a fresh check. Sleep still requires the full idle period and a final check. If a SAF write fails, grant access to the original tree and let the pending write finish before switching trees or importing a different mapping.
+
 A sleeping core cannot accept incoming requests. The default 30-minute remote check can be delayed by Android. Two sleeping devices need overlapping online time. Some SAF providers and root-only paths rely on periodic or manual checks. See the [setup and troubleshooting guide](wiki/tips-and-tricks/Smart-sync.md) and [power measurement procedure](docs/smart-sync-power.md).
 
 ### Service Layer Rewrite
