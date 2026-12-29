@@ -426,6 +426,7 @@ class RunConditionMonitor(
     internal fun imported() {
         pauseRetryAt = 0L
         releaseSmart()
+        JobUtils.checkBoot(context)
         runtime.edit().remove("rootDenied").remove(JobUtils.ONCE).apply()
         JobUtils.changeMode(context, false)
         smartMode = false
@@ -489,6 +490,8 @@ class RunConditionMonitor(
         if (newShouldRun != lastDeterminedShouldRun) {
             lastDeterminedShouldRun = newShouldRun
             onShouldRunChangedListener.onShouldRunDecisionChanged(newShouldRun)
+            if (!smartMode && !scheduled() && smart == null)
+                preferences.edit().putLong(Constants.PREF_LAST_RUN_TIME, SystemClock.elapsedRealtime()).apply()
         }
         if (previous != runDecisionExplanation) service?.reasonChanged(runDecisionExplanation)
     }

@@ -2,6 +2,7 @@ package com.nutomic.syncthingandroid.service
 
 import android.content.ContentResolver
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ProviderInfo
 import android.database.Cursor
 import android.database.MatrixCursor
@@ -16,8 +17,13 @@ import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -34,9 +40,7 @@ import org.robolectric.shadows.ShadowContentResolver
 class SafDocumentsProviderTest {
     @get:Rule val fixture = TemporaryFolder()
 
-    @Test
-    fun loadingAndErrorCursorsCannotActAsDeletionEvidence() {
-        val context: Context = ApplicationProvider.getApplicationContext()
+    private fun install(context: Context): Pair<FixtureProvider, Uri> {
         val authority = "test.smart.documents"
         val provider = FixtureProvider(fixture.root)
         provider.attachInfo(context, ProviderInfo().apply {
@@ -49,6 +53,13 @@ class SafDocumentsProviderTest {
         })
         ShadowContentResolver.registerProviderInternal(authority, provider)
         val uri = DocumentsContract.buildTreeDocumentUri(authority, "fixture")
+        return provider to uri
+    }
+
+    @Test
+    fun loadingAndErrorCursorsCannotActAsDeletionEvidence() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val (provider, uri) = install(context)
         val saf = DocumentFileSafTree(context, uri)
         fixture.newFile("item.bin").writeText("synthetic")
         assertEquals(9L, saf.scan().getValue("item.bin").size)
@@ -62,9 +73,56 @@ class SafDocumentsProviderTest {
         assertEquals(setOf("item.bin"), saf.scan().keys)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun documentAdapterResumesRejectedReplacementsAfterReauthorization() = runTest {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val (provider, uri) = install(context)
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        context.contentResolver.takePersistableUriPermission(uri, flags)
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        fun newBridge() = SafBridge(context, dispatcher) { DocumentFileSafTree(context, it) }
+        val bridge = newBridge()
+        val rebuilt = newBridge()
+        val path = bridge.register(uri)
+        fixture.newFile("A").writeText("baseline")
+        bridge.setSmartSleeping(true)
+        bridge.startAll()
+        try {
+            assertTrue(bridge.prepareSmartStart())
+            assertTrue(File(path, ".stfolder").mkdirs())
+            assertEquals("baseline", File(path, "A").readText())
+            assertTrue(File(path, "A").delete())
+            val b = File(path, "B").apply { writeText("synthetic remote file") }
+            provider.writesAllowed = false
+            assertFalse(bridge.verifySmartIdle())
+            assertEquals(listOf("A"), fixture.root.list()!!.toList())
+            bridge.pauseForConfigImport()
+            context.contentResolver.releasePersistableUriPermission(uri, flags)
+            rebuilt.setSmartSleeping(true)
+            rebuilt.startAll()
+            assertFalse(rebuilt.prepareSmartStart())
+            provider.writesAllowed = true
+            context.contentResolver.takePersistableUriPermission(uri, flags)
+            assertTrue(rebuilt.reauthorize(path, uri))
+            val ready = rebuilt.prepareSmartStart()
+            assertTrue("Provider operations: ${provider.actions}", ready)
+            assertTrue(rebuilt.verifySmartIdle())
+            assertEquals(listOf("B"), fixture.root.list()!!.toList())
+            assertEquals(ContentHasher.sha256(b), ContentHasher.sha256(File(fixture.root, "B")))
+            assertTrue(rebuilt.writebackConfirmed(path))
+        } finally {
+            bridge.stopAll()
+            rebuilt.stopAll()
+            rebuilt.unregister(path)
+        }
+    }
+
     /** Root with flat synthetic documents only. Never registered in the app manifest. */
     private class FixtureProvider(private val folder: File) : DocumentsProvider() {
         var status: Bundle? = null
+        var writesAllowed = true
+        val actions = mutableListOf<String>()
         override fun onCreate() = true
 
         override fun queryRoots(projection: Array<out String>?): Cursor =
@@ -94,7 +152,33 @@ class SafDocumentsProviderTest {
             documentId: String,
             mode: String,
             signal: CancellationSignal?,
-        ): ParcelFileDescriptor = ParcelFileDescriptor.open(resolve(documentId), ParcelFileDescriptor.MODE_READ_ONLY)
+        ): ParcelFileDescriptor {
+            actions += "open-$mode"
+            return ParcelFileDescriptor.open(resolve(documentId), ParcelFileDescriptor.parseMode(mode))
+        }
+
+        private fun target(name: String): File {
+            if (!writesAllowed || name in setOf("", ".", "..") || File(name).name != name) throw FileNotFoundException()
+            return File(folder, name)
+        }
+
+        override fun createDocument(parentDocumentId: String, mimeType: String, displayName: String): String {
+            actions += "create"
+            if (parentDocumentId != "fixture" || !target(displayName).createNewFile()) throw FileNotFoundException()
+            return displayName
+        }
+
+        override fun renameDocument(documentId: String, displayName: String): String {
+            actions += "rename"
+            val destination = target(displayName)
+            if (destination.exists() || !resolve(documentId).renameTo(destination)) throw FileNotFoundException()
+            return displayName
+        }
+
+        override fun deleteDocument(documentId: String) {
+            actions += "delete"
+            if (!writesAllowed || documentId == "fixture" || !resolve(documentId).delete()) throw FileNotFoundException()
+        }
 
         private fun resolve(id: String): File {
             if (id == "fixture") return folder

@@ -314,4 +314,36 @@ class SmartSessionTest {
         }
     }
 
+    @Test fun onceFinishingInsideARegularWindowKeepsTheSameCoreAndExistingSchedule() {
+        prefs.edit().putBoolean(Constants.PREF_RUN_ON_TIME_SCHEDULE, true)
+            .putString(Constants.PREF_SLEEP_INTERVAL_MINUTES, "1")
+            .putString(Constants.PREF_SYNC_DURATION_MINUTES, "5")
+            .putBoolean(SmartPreferences.ENABLED, false).commit()
+        val jobs = app.getSystemService(JobScheduler::class.java)!!
+        assertEquals(JobUtils.WINDOW, jobs.allPendingJobs.single().id)
+        repeat(4) { monitor.requestOnce() }
+        awaitIo { decisions == listOf(true) }
+        ready()
+        awaitIo { samples > 0 && monitor.smart?.phase == SmartPolicy.Phase.VERIFY }
+        main.idleFor(Duration.ofSeconds(61))
+        awaitIo { monitor.smart == null }
+        assertEquals(listOf(true), decisions)
+        val end = jobs.allPendingJobs.single()
+        assertEquals(JobUtils.WINDOW, end.id)
+        assertEquals(0, end.extras.getInt(RunConditionEvents.EXTRA_BEGIN_ACTIVE_TIME_WINDOW))
+        main.idleFor(Duration.ofMinutes(5))
+        monitor.updateShouldRunDecision()
+        assertEquals(listOf(true, false), decisions)
+        assertEquals(1, jobs.allPendingJobs.single().extras.getInt(RunConditionEvents.EXTRA_BEGIN_ACTIVE_TIME_WINDOW))
+    }
+
+    @Test fun residentOnceHasNoExtraCoordinatorOrJobs() {
+        prefs.edit().putBoolean(SmartPreferences.ENABLED, false).commit()
+        repeat(5) { monitor.requestOnce() }
+        main.idleFor(Duration.ofHours(6))
+        assertEquals(listOf(true), decisions)
+        assertTrue(monitor.smart == null)
+        assertTrue(app.getSystemService(JobScheduler::class.java)!!.allPendingJobs.isEmpty())
+    }
+
 }

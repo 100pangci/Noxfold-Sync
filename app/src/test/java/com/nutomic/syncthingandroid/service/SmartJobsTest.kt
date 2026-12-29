@@ -3,10 +3,12 @@ package com.nutomic.syncthingandroid.service
 import android.app.job.JobInfo
 import android.app.job.JobParameters
 import android.app.job.JobScheduler
+import android.app.Service
 import android.content.ComponentName
 import android.content.ContextWrapper
 import android.content.Intent
 import android.os.PersistableBundle
+import android.os.Looper
 import android.os.SystemClock
 import android.os.UserManager
 import android.provider.Settings
@@ -85,6 +87,58 @@ class SmartJobsTest {
     private fun force(state: Int) {
         prefs.edit().putInt(Constants.PREF_BTNSTATE_FORCE_START_STOP, state).commit()
         monitor?.updateShouldRunDecision()
+    }
+
+    @Test
+    fun anAcceptedColdJobCannotReviveAServiceAfterExit() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        Constants.getConfigFile(app).writeText("<configuration><gui/><options/></configuration>")
+        prefs.edit().putBoolean(Constants.PREF_RUN_ON_TIME_SCHEDULE, true)
+            .putString(Constants.PREF_LOCAL_DEVICE_ID, "local").commit()
+        JobUtils.scheduleSyncTriggerServiceJob(app, 0, true)
+        assertFalse(trigger.onStartJob(current(JobUtils.WINDOW)))
+        val job = checkNotNull(shadowOf(app).nextStartedService)
+        val owner = Robolectric.buildService(SyncthingService::class.java).create()
+        try {
+            val service = owner.get()
+            assertEquals(Service.START_STICKY, service.onStartCommand(job, 0, 1))
+            assertFalse(runtime.contains("window"))
+            assertEquals(0, jobs.allPendingJobs.single().extras.getInt(RunConditionEvents.EXTRA_BEGIN_ACTIVE_TIME_WINDOW))
+            JobUtils.exit(app)
+            listOf(null, job, Intent(), Intent(SyncthingService.ACTION_RESTART),
+                Intent(SyncthingService.ACTION_SYNC_ONCE)).forEachIndexed { index, intent ->
+                assertEquals(Service.START_NOT_STICKY, service.onStartCommand(intent, 0, index + 2))
+            }
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(runtime.getBoolean(JobUtils.EXIT, false))
+            assertFalse(service.coreBusy)
+            assertTrue(jobs.allPendingJobs.isEmpty())
+        } finally {
+            owner.destroy()
+        }
+    }
+
+    @Test
+    fun removedWindowIsRearmedAndQuotaRejectionStillEndsTheActivePhase() {
+        val now = SystemClock.elapsedRealtime()
+        prefs.edit().putBoolean(Constants.PREF_RUN_ON_TIME_SCHEDULE, true)
+            .putLong(Constants.PREF_LAST_RUN_TIME, now)
+            .putString(Constants.PREF_SYNC_DURATION_MINUTES, "3")
+            .putString(Constants.PREF_SLEEP_INTERVAL_MINUTES, "1").commit()
+        val observer = observe()
+        val obsolete = current(JobUtils.WINDOW)
+        jobs.cancel(JobUtils.WINDOW)
+        observer.updateShouldRunDecision()
+        assertFalse(JobUtils.current(app, obsolete))
+        assertEquals(now + 60_000, jobs.allPendingJobs.single().extras.getLong(JobUtils.DUE))
+        jobs.cancel(JobUtils.WINDOW)
+        shadowOf(jobs).failOnJob(JobUtils.WINDOW)
+        ShadowSystemClock.advanceBy(Duration.ofMinutes(1))
+        observer.updateShouldRunDecision()
+        assertTrue(runtime.getBoolean(JobUtils.WINDOW_ACTIVE, false))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMinutes(3))
+        assertFalse(runtime.getBoolean(JobUtils.WINDOW_ACTIVE, true))
+        assertTrue(jobs.allPendingJobs.isEmpty())
     }
 
     @Test
@@ -237,6 +291,45 @@ class SmartJobsTest {
         val awakened = jobs.allPendingJobs.single()
         assertEquals(1, awakened.extras.getInt(RunConditionEvents.EXTRA_BEGIN_ACTIVE_TIME_WINDOW))
         assertEquals(SystemClock.elapsedRealtime() + 20 * 60000L, awakened.extras.getLong(JobUtils.DUE))
+    }
+
+    @Test
+    fun replacementCommittedBeforeProcessDeathInvalidatesColdJobsWithoutAReboot() {
+        for (smart in listOf(false, true)) {
+            prefs.edit().putBoolean(SmartPreferences.ENABLED, smart)
+                .putBoolean(Constants.PREF_RUN_ON_TIME_SCHEDULE, true).commit()
+            JobUtils.changeMode(app, smart)
+            if (smart) JobUtils.scheduleSmart(app, SystemClock.elapsedRealtime())
+            else JobUtils.scheduleSyncTriggerServiceJob(app, 0, true)
+            val job = current(if (smart) JobUtils.SMART else JobUtils.WINDOW)
+            runtime.edit().putLong("retry", 2000).putLong("checked", 42)
+                .putString("targets", "old").putBoolean(JobUtils.ONCE, true).commit()
+            prefs.edit().putString(ConditionalPauses.CONFIG_EPOCH, "new-$smart").commit()
+            assertFalse(trigger.onStartJob(job))
+            assertNull(shadowOf(app).nextStartedService)
+            assertTrue(jobs.allPendingJobs.isEmpty())
+            assertFalse(runtime.contains(JobUtils.ONCE))
+            assertFalse(runtime.contains("retry"))
+            assertFalse(runtime.contains("checked"))
+            assertFalse(runtime.contains("targets"))
+            assertFalse(JobUtils.current(app, job))
+        }
+    }
+
+    @Test
+    fun wallClockNotificationAndStaleLegacyTimestampDoNotMoveElapsedDeadline() {
+        val now = SystemClock.elapsedRealtime()
+        prefs.edit().putBoolean(Constants.PREF_RUN_ON_TIME_SCHEDULE, true)
+            .putLong(Constants.PREF_LAST_RUN_TIME, now).commit()
+        val first = observe()
+        val original = current(JobUtils.WINDOW)
+        prefs.edit().putLong(Constants.PREF_LAST_RUN_TIME, Long.MAX_VALUE).commit()
+        app.sendBroadcast(Intent(Intent.ACTION_TIME_CHANGED))
+        first.updateShouldRunDecision()
+        assertTrue(JobUtils.current(app, original))
+        first.shutdown()
+        observe()
+        assertEquals(now + 60 * 60_000, jobs.allPendingJobs.single().extras.getLong(JobUtils.DUE))
     }
 
     @Test

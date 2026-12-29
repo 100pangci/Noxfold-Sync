@@ -368,7 +368,9 @@ class SyncthingService : Service() {
         // api is resolved lazily because it may not exist yet at onCreate time. Keep a pending
         // set so the initial bridge reconcile cannot lose its nudge before config load.
         app.safBridge.onForwardedDirChanged = { folderPath ->
+            val generation = app.safBridge.callbackGeneration(folderPath)
             serviceScope.launch {
+                if (generation == null || app.safBridge.callbackGeneration(folderPath) != generation) return@launch
                 requestSafCoreRescan(folderPath)
                 runConditionMonitor?.smart?.forwarded(folderPath)
             }
@@ -422,14 +424,11 @@ class SyncthingService : Service() {
             return START_NOT_STICKY
         }
         val runtime = JobUtils.runtime(this)
-        if (intent?.action == ACTION_JOB &&
-            intent.getLongExtra(JobUtils.TOKEN, -1) != runtime.getLong(JobUtils.TOKEN, 0)) {
-            if (runConditionMonitor != null) return START_STICKY
-            notificationHandler.updatePersistentNotification(this)
-            stopSelf(startId)
-            return START_NOT_STICKY
-        }
-        if (runtime.getBoolean(JobUtils.EXIT, false)) {
+        val staleJob = intent?.action == ACTION_JOB &&
+            intent.getLongExtra(JobUtils.TOKEN, -1) != runtime.getLong(JobUtils.TOKEN, 0)
+        val exited = runtime.getBoolean(JobUtils.EXIT, false)
+        if (staleJob || exited) {
+            if (!exited && runConditionMonitor != null) return START_STICKY
             notificationHandler.updatePersistentNotification(this)
             stopSelf(startId)
             return START_NOT_STICKY
@@ -530,8 +529,11 @@ class SyncthingService : Service() {
             // 1. Stop syncthing native if it's running.
             // 2. Reset the database, syncthing native will exit after performing the reset.
             // 3. Relaunch syncthing native if it was previously running.
+            if (!acquireMaintenance { maintenanceInProgress = true }) {
+                Log.w(TAG, "Database reset blocked by another maintenance operation")
+                return START_STICKY
+            }
             Log.i(TAG, "Invoking reset of database")
-            maintenanceInProgress = true
             val resetDatabaseAndRestart = {
                 serviceScope.launch {
                     try {
@@ -1272,11 +1274,15 @@ class SyncthingService : Service() {
         return maintain(true) { configBackupManager.importConfig() }
     }
 
+    /** Reserve the shared file set atomically across main-thread and IO callers. */
+    internal fun acquireMaintenance(markBusy: () -> Unit): Boolean = synchronized(stateLock) {
+        if (maintenance || !configBackupManager.safeToResume) return false
+        markBusy()
+        true
+    }
+
     private fun maintain(importing: Boolean, action: () -> Boolean): Boolean {
-        synchronized(stateLock) {
-            if (maintenance) return false
-            maintenanceInProgress = true
-        }
+        if (!acquireMaintenance { maintenanceInProgress = true }) return false
         var success = false
         return try {
             if (stopping) shutdownToStateBlocking(State.DISABLED)
@@ -1284,6 +1290,9 @@ class SyncthingService : Service() {
                 withContext(Dispatchers.Main.immediate) { runConditionMonitor?.smart?.pauseForImport() }
             }
             action().also { success = it }
+        } catch (e: Exception) {
+            Log.w(TAG, "Maintenance interrupted kind=${e.javaClass.simpleName}")
+            false
         } finally {
             serviceScope.launch {
                 maintenanceInProgress = false

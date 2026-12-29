@@ -213,6 +213,39 @@ class RunConditionMonitorTest {
     }
 
     @Test
+    fun resumingInExternalConfigClearsOwnershipOnlyWhenConfirmedOnDisk() = runBlocking {
+        startOnMobile()
+        val disk = ConditionalPauses.applyDisk(app(), monitor)
+        returnHome()
+        disk.setFolderPause("photos", false)
+        disk.setDevicePause("nas", false)
+        keys.forEach { assertFalse(ConditionalPauses.manual(app(), it, true)) }
+        assertTrue(disk.saveChanges())
+        assertPauses(ConditionalPauses.applyDisk(app(), monitor), false)
+        disk.setFolderPause("photos", true)
+        disk.setDevicePause("nas", true)
+        assertTrue(disk.saveChanges())
+        assertPauses(ConditionalPauses.applyDisk(app(), monitor), true)
+        keys.forEach { assertTrue(ConditionalPauses.manual(app(), it, true)) }
+    }
+
+    @Test
+    fun deletingThenRecreatingTheSameIdDoesNotTransferAutomaticOwnership() = runBlocking {
+        startOnMobile()
+        val current = ConditionalPauses.applyDisk(app(), monitor)
+        val folder = current.folders.single { it.id == "photos" }
+        val device = current.getDevices(false).single { it.deviceID == "nas" }
+        val router = ConfigRouter(app())
+        router.removeFolderAndWait(null, folder.id)
+        router.removeDeviceAndWait(null, device.deviceID)
+        keys.forEach { assertTrue(ConditionalPauses.manual(app(), it, true)) }
+        router.editDeviceAndWait(null, device, pause = true)
+        router.addFolderAndWait(null, folder)
+        returnHome()
+        assertPauses(ConditionalPauses.applyDisk(app(), monitor), true)
+    }
+
+    @Test
     fun failedDiskSaveNeverGrantsOrForgetsAPause() = runBlocking {
         startOnMobile()
         val obstruction = Constants.getConfigTempFile(app())

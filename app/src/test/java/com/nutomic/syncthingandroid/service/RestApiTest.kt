@@ -238,6 +238,28 @@ class RestApiTest {
     }
 
     @Test
+    fun confirmedExternalResumeRevokesOwnershipBeforeAnotherManualPause() = runBlocking {
+        val keys = listOf(Constants.PREF_OBJECT_PREFIX_FOLDER + "f1",
+            Constants.PREF_OBJECT_PREFIX_DEVICE + REMOTE_DEVICE_ID)
+        val monitor = mock<RunConditionMonitor>()
+        keys.forEach { whenever(monitor.pauseFor(it, false)).thenReturn(true) }
+        restApi.readConfigFromRestApi()
+        awaitConfigLoaded()
+        restApi.applyPausesAndWait(monitor)
+        keys.forEach { assertFalse(ConditionalPauses.manual(context, it, true)) }
+        dispatcher.enqueueFor("/rest/system/config", MockResponse().setResponseCode(503))
+        assertTrue(runCatching { restApi.reloadConfigAndWait() }.isFailure)
+        keys.forEach { assertFalse(ConditionalPauses.manual(context, it, true)) }
+        restApi.reloadConfigAndWait()
+        assertFalse(restApi.folders.single().paused)
+        dispatcher.enqueueFor("/rest/system/config", MockResponse().setBody(
+            CONFIG_JSON.replace("\"paused\": false", "\"paused\": true")))
+        restApi.reloadConfigAndWait()
+        assertTrue(restApi.folders.single().paused)
+        keys.forEach { assertTrue(ConditionalPauses.manual(context, it, true)) }
+    }
+
+    @Test
     fun rejectedConditionalWritesKeepConfirmedConfigAndPauseOwnership() = runBlocking {
         val monitor = mock<RunConditionMonitor>()
         val keys = listOf(Constants.PREF_OBJECT_PREFIX_FOLDER + "f1",

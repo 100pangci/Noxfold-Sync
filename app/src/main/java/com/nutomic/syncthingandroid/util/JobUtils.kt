@@ -9,6 +9,9 @@ import android.os.PersistableBundle
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
+import androidx.core.content.edit
+import com.nutomic.syncthingandroid.service.ConditionalPauses
+import com.nutomic.syncthingandroid.service.ConfigBackupTransactions
 import com.nutomic.syncthingandroid.service.Constants
 import com.nutomic.syncthingandroid.service.RunConditionEvents.EXTRA_BEGIN_ACTIVE_TIME_WINDOW
 import com.nutomic.syncthingandroid.service.SyncTriggerJobService
@@ -26,6 +29,7 @@ object JobUtils {
     const val BOOT_HANDLED = "bootHandled"
     private const val BOOT = "bootCount"
     private const val ELAPSED = "observedElapsed"
+    private const val SCHEDULE_CONFIG = "scheduleConfig"
     fun runtime(context: Context) = context.getSharedPreferences("sync_runtime", Context.MODE_PRIVATE)
     private fun scheduler(context: Context) = context.getSystemService(JobScheduler::class.java)!!
 
@@ -43,6 +47,12 @@ object JobUtils {
     @Synchronized
     fun checkBoot(context: Context) {
         val state = runtime(context)
+        val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+        // If the process died after the import committed but before the monitor
+        // resumed, the previous configuration's scheduled callbacks are stale.
+        val config = prefs.getString(ConditionalPauses.CONFIG_EPOCH, null)
+        val imported = config != state.getString(SCHEDULE_CONFIG, null) &&
+            !ConfigBackupTransactions.ImportJournal(context.filesDir).pending
         val current = bootCount(context)
         val previous = state.getInt(BOOT, state.getInt("boot", -1))
         val now = SystemClock.elapsedRealtime()
@@ -50,14 +60,16 @@ object JobUtils {
             else now < state.getLong(ELAPSED, 0)
         val edit = state.edit().putLong(ELAPSED, now)
         edit.putInt(BOOT, current)
-        if (rebooted) {
+        if (rebooted || imported) {
             cancelAllScheduledJobs(context)
-            edit.remove(EXIT).remove(ONCE).remove(BOOT_HANDLED)
-                .remove("window").remove(WINDOW_START).remove(WINDOW_ACTIVE)
+            edit.remove(ONCE).remove("window").remove(WINDOW_START).remove(WINDOW_ACTIVE)
                 .remove("boot").remove("checked").remove("starts").remove("retry").remove("failures")
                 .remove("targets").remove("fresh").remove("partial")
-            PreferenceManager.getDefaultSharedPreferences(context).edit()
-                .remove(Constants.PREF_LAST_RUN_TIME).apply()
+            if (rebooted) edit.remove(EXIT).remove(BOOT_HANDLED)
+            if (imported) {
+                edit.putString(SCHEDULE_CONFIG, config).remove("pending").remove("rootDenied")
+                prefs.edit { putLong(Constants.PREF_LAST_RUN_TIME, now) }
+            } else prefs.edit { remove(Constants.PREF_LAST_RUN_TIME) }
         }
         edit.apply()
     }
@@ -65,7 +77,7 @@ object JobUtils {
     /** Called by a foreground activity, never by a service callback or a broadcast. */
     fun opened(context: Context) {
         checkBoot(context)
-        runtime(context).edit().remove(EXIT).apply()
+        runtime(context).edit { remove(EXIT) }
     }
 
     fun scheduleSyncTriggerServiceJob(context: Context, delayInSeconds: Int, startRun: Boolean) {
@@ -117,8 +129,12 @@ object JobUtils {
 
     fun changeMode(context: Context, smart: Boolean) {
         cancelAllScheduledJobs(context)
-        runtime(context).edit().putBoolean(MODE, smart).remove("window")
-            .remove(WINDOW_START).remove(WINDOW_ACTIVE).apply()
+        runtime(context).edit {
+            putBoolean(MODE, smart)
+            remove("window")
+            remove(WINDOW_START)
+            remove(WINDOW_ACTIVE)
+        }
     }
 
     fun cancelAllScheduledJobs(context: Context) {
@@ -134,8 +150,13 @@ object JobUtils {
 
     fun exit(context: Context) {
         checkBoot(context)
-        runtime(context).edit().putBoolean(EXIT, true).remove("window").remove(ONCE)
-            .remove(WINDOW_START).remove(WINDOW_ACTIVE).apply()
+        runtime(context).edit {
+            putBoolean(EXIT, true)
+            remove("window")
+            remove(ONCE)
+            remove(WINDOW_START)
+            remove(WINDOW_ACTIVE)
+        }
         cancelAllScheduledJobs(context)
     }
 }

@@ -1,6 +1,9 @@
 package com.nutomic.syncthingandroid.service
 
 import android.content.Context
+import androidx.core.content.edit
+import com.nutomic.syncthingandroid.model.Device
+import com.nutomic.syncthingandroid.model.Folder
 import com.nutomic.syncthingandroid.util.ConfigXml
 import com.nutomic.syncthingandroid.util.JobUtils
 import com.nutomic.syncthingandroid.util.PreferenceManager
@@ -68,24 +71,46 @@ internal object ConditionalPauses {
 
         fun confirmed() = synchronized(ConditionalPauses) {
             if (!changed || revision != state.getLong(REVISION, 0)) return@synchronized
-            val edit = state.edit()
-            for ((key, owned) in changes) {
-                if (owned) edit.putBoolean(prefix + key, true) else edit.remove(prefix + key)
+            state.edit {
+                for ((key, owned) in changes) {
+                    if (owned) putBoolean(prefix + key, true) else remove(prefix + key)
+                }
+                putLong(REVISION, revision + 1)
             }
-            edit.putLong(REVISION, revision + 1).apply()
         }
+    }
+
+    /** An external editor can resume or remove an object without going through
+     * ConfigRouter. Revoke ownership only from a full, confirmed read taken under
+     * [writes]. A later pause of that id must be treated as a new user decision. */
+    fun reconcile(context: Context, folders: List<Folder>?, devices: List<Device>?) {
+        if (folders == null || devices == null) return
+        val prefix = namespace(context)
+        val stale = JobUtils.runtime(context).all.keys.asSequence()
+            .filter { it.startsWith(prefix + Constants.PREF_OBJECT_PREFIX_FOLDER) ||
+                it.startsWith(prefix + Constants.PREF_OBJECT_PREFIX_DEVICE) }
+            .map { it.removePrefix(prefix) }.toMutableSet()
+        if (stale.isEmpty()) return
+        for (folder in folders) if (folder.paused) stale.remove(Constants.PREF_OBJECT_PREFIX_FOLDER + folder.id)
+        for (device in devices) if (device.paused) stale.remove(Constants.PREF_OBJECT_PREFIX_DEVICE + device.deviceID)
+        val batch = Batch(context)
+        stale.forEach(batch::removed)
+        batch.confirmed()
     }
 
     suspend fun applyDisk(context: Context, monitor: RunConditionMonitor): ConfigXml = writes.withLock {
         val xml = ConfigXml(context)
         xml.loadConfig()
+        val folders = xml.folders
+        val devices = xml.getDevices(false)
+        reconcile(context, folders, devices)
         val batch = Batch(context)
-        for (folder in xml.folders) {
+        for (folder in folders) {
             val key = Constants.PREF_OBJECT_PREFIX_FOLDER + folder.id
             val pause = batch.automatic(key, folder.paused, monitor.pauseFor(key, folder.paused))
             if (pause != folder.paused) xml.setFolderPause(folder.id, pause)
         }
-        for (device in xml.getDevices(false)) {
+        for (device in devices) {
             val key = Constants.PREF_OBJECT_PREFIX_DEVICE + device.deviceID
             val pause = batch.automatic(key, device.paused, monitor.pauseFor(key, device.paused))
             if (pause != device.paused) xml.setDevicePause(device.deviceID, pause)
@@ -133,8 +158,9 @@ internal object ConditionalPauses {
     @Synchronized
     fun imported(context: Context) {
         val state = JobUtils.runtime(context)
-        val edit = state.edit().putLong(REVISION, state.getLong(REVISION, 0) + 1)
-        state.all.keys.filter { it.startsWith(PREFIX) }.forEach { edit.remove(it) }
-        edit.apply()
+        state.edit {
+            putLong(REVISION, state.getLong(REVISION, 0) + 1)
+            state.all.keys.filter { it.startsWith(PREFIX) }.forEach { remove(it) }
+        }
     }
 }

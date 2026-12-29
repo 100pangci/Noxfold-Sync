@@ -471,24 +471,24 @@ class RestApi(
         // in order with edits so an old GET cannot overwrite a later manual pause.
         restScope.launch {
             try {
-                ConditionalPauses.writes.withLock {
-                    if (!hasShutdown) onReloadConfigComplete(clientFor(url).get(ApiClient.URI_CONFIG))
-                }
+                reloadConfigAndWait()
+                pauseMonitor?.let { applyCustomRunConditions(it) }
             } catch (_: IOException) {
                 Log.w(TAG, "Config refresh deferred")
             }
         }
     }
 
-    private fun onReloadConfigComplete(configResult: String) {
-        val configParseSuccess: Boolean
-        synchronized(configLock) {
-            config = jsonCodec.decodeFromString(configResult)
-            configParseSuccess = config != null
-        }
-        if (!configParseSuccess) {
-            throw RuntimeException("config is null: $configResult")
-        }
+    internal suspend fun reloadConfigAndWait() = ConditionalPauses.writes.withLock {
+        if (hasShutdown) return@withLock
+        val result = clientFor(url).get(ApiClient.URI_CONFIG)
+        if (!hasShutdown) onReloadConfigComplete(result, reconcile = true)
+    }
+
+    private fun onReloadConfigComplete(configResult: String, reconcile: Boolean = false) {
+        val parsed = jsonCodec.decodeFromString<Config>(configResult)
+        if (reconcile) ConditionalPauses.reconcile(context, parsed.folders, parsed.devices)
+        synchronized(configLock) { config = parsed }
         refreshSmartScope()
         Log.d(TAG, "onReloadConfigComplete: Successfully parsed configuration.")
         val confirmedLocalDiscovery = synchronized(configLock) { config?.options?.localAnnounceEnabled }

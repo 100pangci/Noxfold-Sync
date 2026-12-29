@@ -266,6 +266,7 @@ class SmartSafBridgeTest {
             val phases = mutableListOf<String>()
             manager.checkpoint = { phase, index ->
                 phases += phase
+                if (phase == "paused") assertTrue(ConfigBackupManager(service, prefs, false).pendingImport)
                 when {
                     fault == "paused" && phase == "paused" -> throw CancellationException("test")
                     fault == "installed" && phase == "installed" && index == 1 -> throw IOException("test")
@@ -387,6 +388,7 @@ class SmartSafBridgeTest {
             assertTrue(original.prepareSmartStart())
             assertFalse(original.safeWhileUnavailable(path, ".stfolder"))
             assertTrue(original.safeWhileUnavailable(path, ".stfolder/special"))
+            assertTrue(original.safeWhileUnavailable(path))
             assertTrue(File(root, "A").delete())
             File(root, "B").writeText("pending")
             provider.rejectWrites = true

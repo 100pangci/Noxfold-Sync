@@ -437,4 +437,66 @@ class SmartPolicyTest {
         assertEquals(time + 60_000, policy.wakeAt)
     }
 
+
+    @Test fun busyDayWithRecreationBatchesMissedChecksAndOfflineRetries() = with(Rig()) {
+        val hour = 3_600_000L
+        var writesSeen = 0
+        var acknowledged = 0
+        var opened = 0
+        var probes = 0
+        var readyAt = -1L
+        var recovered = false
+        // One fake main loop. Include a busy hour, a short burst with a lost
+        // process, a three-hour outage, an unobserved remote update and recovery.
+        for (second in 0 until 86_400) {
+            time = second * 1000L
+            val offline = time in 4 * hour until 7 * hour
+            if (second in 3_600..7_199 || second in 14_400..14_450 || second in 25_200..25_205) {
+                writesSeen++
+                policy.change()
+                persist()
+            }
+            if (second == 25_205) {
+                // A healthy connection becomes available once. Repeated callbacks
+                // during the same connection cannot grant a fresh budget.
+                policy.environment(false, false)
+            } else policy.environment(true, true)
+            if (!held && !recovered && second >= 4_500 && policy.save().starts.isNotEmpty()) {
+                val saved = policy.save()
+                val deadline = policy.due()
+                policy.restore(saved)
+                assertEquals(deadline, policy.due())
+                recovered = true
+            }
+            if (!held) {
+                tick()
+                if (held) {
+                    opened++
+                    readyAt = time
+                    policy.ready(0)
+                }
+            }
+            if (!held) continue
+            if (time == readyAt + 3000L && !offline) policy.peerHint()
+            if (time >= policy.wakeAt) {
+                probes++
+                policy.beginProbe()
+                val available = !offline && time - readyAt >= 3000L
+                probe(if (available) State.COMPLETE else State.OFFLINE,
+                    revision = if (available) 1 else 0)
+                if (!held && stops.last() == Result.SUCCESS) acknowledged = writesSeen
+            }
+        }
+        assertTrue(recovered)
+        assertTrue(stops.contains(Result.OFFLINE))
+        assertEquals(starts.size, opened)
+        assertEquals(starts.size, stops.size)
+        assertTrue(starts.any { it in 8 * hour until 9 * hour })
+        assertEquals(writesSeen, acknowledged)
+        assertTrue(writes.size < writesSeen / 4)
+        assertTrue(probes in opened * 2..opened * 6)
+        assertTrue(starts.windowed(4).all { it.last() - it.first() >= SmartPolicy.WINDOW })
+        assertFalse(held || policy.requested || policy.pending)
+    }
+
 }

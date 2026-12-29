@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.UserManager
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import com.nutomic.syncthingandroid.service.AppPrefs
 import com.nutomic.syncthingandroid.service.SyncthingService
 import com.nutomic.syncthingandroid.util.JobUtils
@@ -31,7 +32,7 @@ class BootReceiver : BroadcastReceiver() {
             bootCompleted && state.getBoolean(JobUtils.BOOT_HANDLED, false)) return
         try {
             startServiceCompat(context)
-            if (bootCompleted) state.edit().putBoolean(JobUtils.BOOT_HANDLED, true).apply()
+            if (bootCompleted) state.edit { putBoolean(JobUtils.BOOT_HANDLED, true) }
         } catch (_: IllegalStateException) {
             android.util.Log.i("SmartSync", "boot deferred")
         } catch (_: SecurityException) {

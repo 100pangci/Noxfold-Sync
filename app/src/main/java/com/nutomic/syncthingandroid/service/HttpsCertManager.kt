@@ -31,11 +31,10 @@ class HttpsCertManager(private val service: SyncthingService, private val scope:
     private var deferredWatchdog: Job? = null
     private val pendingFile get() = File(service.filesDir, "https-cert-pending")
     private fun begin(listener: OnHttpsCertReplaceResultListener, block: (OnHttpsCertReplaceResultListener) -> Unit) {
-        if (operationInProgress || pendingFile.exists()) {
-            listener.onResult(HttpsCertReplaceResult.FAILED, "A certificate change is still awaiting verification.")
+        if (pendingFile.exists() || !service.acquireMaintenance { operationInProgress = true }) {
+            listener.onResult(HttpsCertReplaceResult.FAILED, "Another maintenance operation is still in progress.")
             return
         }
-        operationInProgress = true
         block(OnHttpsCertReplaceResultListener { result, detail ->
             operationInProgress = false
             service.evaluateRunConditions()

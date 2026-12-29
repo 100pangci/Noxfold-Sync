@@ -2,6 +2,7 @@ package com.nutomic.syncthingandroid.service
 
 import android.content.Context
 import android.net.Uri
+import androidx.core.net.toUri
 import android.provider.DocumentsContract
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
@@ -216,6 +217,10 @@ class SafBridge internal constructor(
         bridges[path]?.let { isCurrentLocked(it) && it.verified && !it.failed } == true
     }
 
+    internal fun callbackGeneration(path: String): Long? = synchronized(lifecycleLock) {
+        bridges[path]?.takeIf(::isCurrentLocked)?.generation
+    }
+
     fun writebackConfirmed(path: String): Boolean {
         if (!isForwardedPath(path)) return true
         return synchronized(lifecycleLock) {
@@ -233,7 +238,7 @@ class SafBridge internal constructor(
      */
     suspend fun safeWhileUnavailable(
         path: String,
-        markerName: String = Constants.FILENAME_STFOLDER,
+        markerName: String = "",
     ): Boolean = withContext(io) {
         val epoch: Long
         val previous = synchronized(lifecycleLock) {
@@ -246,10 +251,10 @@ class SafBridge internal constructor(
         val serialized = prefs.getString(prefKey, null) ?: return@withContext false
         if (!validMirror(path) || previous?.checking == true) return@withContext false
         val root = File(path)
-        val marker = markerName.ifEmpty { Constants.FILENAME_STFOLDER }
         val identity = directoryIdentity(path) ?: return@withContext false
         try {
             val folder = configuredFolder(path)
+            val marker = markerName.ifEmpty { folder?.marker ?: Constants.FILENAME_STFOLDER }
             if (folder != null && folder.marker != marker) return@withContext false
             val sentinel = markerIdentity(path, marker) ?: return@withContext false
             if (!boundToMirror(path, stateKey, uri, folder)) return@withContext false
@@ -814,7 +819,7 @@ class SafBridge internal constructor(
             val config = Constants.getConfigFile(context)
             val old = if (config.exists()) BackupConfig.read(config) else emptyList()
             for ((path, value) in current) {
-                val key = hashOf(Uri.parse(value))
+                val key = hashOf(value.toUri())
                 val prior = old.singleOrNull { it.path == path }
                 val replacement = incoming.singleOrNull { it.path == path }
                 val same = next[path] == value && replacement != null && replacement == prior
@@ -835,7 +840,7 @@ class SafBridge internal constructor(
                 }
             }
             for ((path, value) in next) {
-                val uri = Uri.parse(value)
+                val uri = value.toUri()
                 val folder = incoming.singleOrNull { it.path == path } ?: return false
                 if (uri.scheme != "content" || uri.authority.isNullOrBlank() ||
                     !containedMarker(path, folder.marker)) return false
@@ -1172,6 +1177,10 @@ class SafBridge internal constructor(
                     }
                     if (sentinel == null && (plan.deleteInSaf.isNotEmpty() || plan.deleteInForwarded.isNotEmpty())) {
                         throw IOException("Missing marker for deletion")
+                    }
+                    if (plan.deleteInForwarded.any { marker == it || marker.startsWith("$it/") } ||
+                        plan.deleteInSaf.any { marker == it || marker.startsWith("$it/") }) {
+                        throw IOException("Refusing to delete a configured marker")
                     }
                     if (plan.hasWork() || !sleeping && forceFull) {
                         synchronized(lifecycleLock) {

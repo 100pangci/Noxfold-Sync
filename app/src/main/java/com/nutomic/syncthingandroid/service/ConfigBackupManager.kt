@@ -14,6 +14,8 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.ObjectInputStream
 import java.io.ObjectOutputStream
+import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.withLock
@@ -41,7 +43,9 @@ class ConfigBackupManager(private val service: SyncthingService,
         private set
     internal var checkpoint: (String, Int) -> Unit = { _, _ -> }
     private val journal get() = ConfigBackupTransactions.ImportJournal(service.filesDir)
-    internal val pendingImport get() = journal.pending
+    // A replacement Service can be created while the old caller is still
+    // draining SAF. It must wait for that caller even before the journal exists.
+    internal val pendingImport get() = importing || journal.pending
 
     internal fun recoverInterruptedImport(): Boolean = synchronized(importLock) {
         safeToResume = withConfigLock { journal.recover(::restorePreferences) }
@@ -125,7 +129,7 @@ class ConfigBackupManager(private val service: SyncthingService,
                         includePaths.forEach { zip.addFile(it, parameters) }
                         zip.addFile(prefsFile, parameters)
                         val database = Constants.getIndexDbFolder(service)
-                        if (database.exists()) {
+                        if (!Files.notExists(database.toPath(), LinkOption.NOFOLLOW_LINKS)) {
                             validateDatabase(database)
                             zip.addFolder(database, parameters)
                         }
@@ -181,7 +185,14 @@ class ConfigBackupManager(private val service: SyncthingService,
      *
      * @return True if the import was successful, false otherwise (eg if files aren't found).
      */
-    fun importConfig(): Boolean = synchronized(importLock) { importLocked() }
+    fun importConfig(): Boolean = synchronized(importLock) {
+        importing = true
+        try {
+            importLocked()
+        } finally {
+            importing = false
+        }
+    }
 
     private fun importLocked(): Boolean {
         unsafeImport = false
@@ -282,13 +293,17 @@ class ConfigBackupManager(private val service: SyncthingService,
     }
 
     private fun validateZipEntryNames(zip: ZipFile) {
+        val seen = HashSet<String>()
         for (header in zip.fileHeaders) {
             val name = header.fileName.replace('\\', '/')
-            val segments = name.split('/')
+            val normalized = name.removeSuffix("/")
+            val segments = normalized.split('/')
+            // A link may escape the staging tree before the post-extraction check.
+            val fileType = header.externalFileAttributes?.getOrNull(3)?.toInt()?.and(0xf0)
             if (name.startsWith('/') || Regex("^[A-Za-z]:").containsMatchIn(name) ||
-                segments.any { it == ".." }
+                fileType == 0xa0 || !seen.add(normalized) || segments.any { it in setOf("", ".", "..") }
             ) {
-                throw IOException("Unsafe path in backup archive: ${header.fileName}")
+                throw IOException("Unsafe path in backup archive")
             }
         }
     }
@@ -296,15 +311,16 @@ class ConfigBackupManager(private val service: SyncthingService,
     private fun ensureExtractedTreeIsContained(root: File) {
         val canonicalRoot = root.canonicalFile.toPath()
         root.walkTopDown().forEach { entry ->
-            if (!entry.canonicalFile.toPath().startsWith(canonicalRoot)) {
-                throw IOException("Extracted path escaped staging directory: ${entry.name}")
+            if (Files.isSymbolicLink(entry.toPath()) || !entry.canonicalFile.toPath().startsWith(canonicalRoot)) {
+                throw IOException("Unsafe extracted backup entry")
             }
         }
     }
 
     private fun validateDatabase(database: File) {
         val main = File(database, "main.db")
-        if (!database.isDirectory || !main.isFile || main.length() == 0L || !main.canRead()) {
+        if (!database.isDirectory || Files.isSymbolicLink(database.toPath()) ||
+            !main.isFile || Files.isSymbolicLink(main.toPath()) || main.length() == 0L || !main.canRead()) {
             throw IOException("Incomplete or inaccessible index database")
         }
     }
@@ -426,6 +442,7 @@ class ConfigBackupManager(private val service: SyncthingService,
         }
 
         private val importLock = Any()
+        @Volatile private var importing = false
 
         internal fun validateConfigXml(file: File) {
             BackupConfig.read(file)
