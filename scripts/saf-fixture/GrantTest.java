@@ -86,6 +86,19 @@ public final class GrantTest extends Instrumentation {
 
     @Override public void onStart() {
         Bundle result = new Bundle();
+        if ("roundtrip".equals(op)) {
+            BackupRoundTrip test = new BackupRoundTrip();
+            try {
+                test.run(getContext(), getTargetContext());
+                result.putString("fixture", "export-install-rollback-prefs-rollback-import-ok");
+                finish(Activity.RESULT_OK, result);
+            } catch (Exception | LinkageError failure) {
+                // Reflection/IO errors may contain configuration or filesystem data.
+                result.putString("fixture", "failed-" + test.phase);
+                finish(Activity.RESULT_CANCELED, result);
+            }
+            return;
+        }
         String phase = "target";
         int status = Activity.RESULT_CANCELED;
         try {

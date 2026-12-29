@@ -56,7 +56,7 @@ class Android:
     def shell(self, *args, data=None):
         return self.adb("shell", "-T", shlex.join(args), data=data)
 
-    def setup(self, apk, phone, measure):
+    def setup(self, apk, phone, measure, defaults=False):
         if self.shell("getprop", "ro.kernel.qemu") != "1":
             raise RuntimeError("Refusing non-emulator target")
         if self.shell("getprop", "sys.boot_completed") != "1" or self.shell("am", "get-current-user") != "0":
@@ -93,9 +93,10 @@ class Android:
         ET.SubElement(prefs, "string", name="localDeviceID").text = phone.device
         for key in ("smart_enabled", "run_on_wifi", "run_on_metered_wifi", "run_on_mobile_data"):
             ET.SubElement(prefs, "boolean", name=key, value="true")
-        for key, value in (("smart_idle_seconds", "15"), ("smart_interval_minutes", "15"),
-                           ("smart_debounce_seconds", "3")):
-            ET.SubElement(prefs, "int", name=key, value=value)
+        if not defaults:
+            for key, value in (("smart_idle_seconds", "15"), ("smart_interval_minutes", "15"),
+                               ("smart_debounce_seconds", "3")):
+                ET.SubElement(prefs, "int", name=key, value=value)
         self.shell("run-as", PACKAGE, "sh", "-c",
                    f"cat > shared_prefs/{PACKAGE}_preferences.xml", data=ET.tostring(prefs))
 
@@ -143,7 +144,7 @@ class Native(Android):
             args = args[2:]
         return super().shell(*args, data=data)
 
-    def setup(self, apk, phone, measure):
+    def setup(self, apk, phone, measure, defaults=False):
         if self.shell("getprop", "ro.kernel.qemu") != "1":
             raise RuntimeError("Refusing non-emulator target")
         abi = self.shell("getprop", "ro.product.cpu.abi")
@@ -211,7 +212,7 @@ def exercise(args):
                 peer.config.write(peer.home / "config.xml", encoding="utf-8")
         stack.callback(nas.stop)
         stack.callback(mobile.stop)
-        mobile.setup(args.apk, phone, args.measure)
+        mobile.setup(args.apk, phone, args.measure, args.defaults)
         expected = {}
 
         def write(peer, name, payload):
@@ -263,12 +264,28 @@ def exercise(args):
             return not link["connected"] and mobile.sleeping()
 
         wait_for("core sleeping", asleep, 420)
+        if args.burst:
+            # This folder was just created by setup. Never overwrite any existing names.
+            mobile.shell("run-as", PACKAGE, "sh", "-c",
+                         f'set -Ce; cd {mobile.folder}; i=0; while [ "$i" -lt 300 ]; do '
+                         'printf "burst-%s" "$i" > "burst-$i"; i=$((i+1)); done')
+            for i in range(300):
+                name = f"burst-{i}"
+                expected[name] = hashlib.sha256(name.encode()).hexdigest()
+            verify("batch of 300")
+            write(mobile, "burst-0", b"rewrite")
+            verify("same-size overwrite")
         write(mobile, "wake", b"phone only during sleep")
         verify("local wake from background")
         wait_for("sleep after local wake", asleep, 420)
         if args.periodic:
             write(nas, "six", b"remote only")
-            verify("15 min scheduled check", timeout=1500)
+            minutes = 30 if args.defaults else 15
+            # Only query the independent host during the quiet period. Do not
+            # force a job, change the device clock or touch the app's checkpoint.
+            wait_for(f"{minutes} min scheduled connection", lambda: nas.request(
+                "system/connections")["connections"][phone.device]["connected"], minutes * 60 + 600)
+            verify("remote-only download")
             wait_for("sleep after scheduled check", asleep, 420)
         if args.measure:
             subprocess.run([sys.executable, Path(__file__).with_name("short-avd-power.py"),
@@ -281,11 +298,13 @@ if __name__ == "__main__":
     parser.add_argument("--emulator", required=True, help="empty disposable AVD serial, e.g. emulator-5582")
     parser.add_argument("--apk", required=True, type=lambda path: Path(path).resolve(strict=True),
                         help="signed project debug APK")
-    parser.add_argument("--periodic", action="store_true", help="wait through a 15 min Android check")
+    parser.add_argument("--periodic", action="store_true", help="wait for Android to check the peer")
+    parser.add_argument("--defaults", action="store_true", help="use real defaults including 30 min checks")
+    parser.add_argument("--burst", action="store_true", help="send 300 files after the first sleep")
     parser.add_argument("--measure", action="store_true", help="also run the short ADB comparison")
     parser.add_argument("--native-only", action="store_true",
                         help="test the packaged binary on a disposable ADB-only emulator")
     args = parser.parse_args()
-    if args.native_only and (args.periodic or args.measure):
+    if args.native_only and (args.periodic or args.measure or args.defaults or args.burst):
         parser.error("Android app mode is required to test scheduling or energy")
     exercise(args)
