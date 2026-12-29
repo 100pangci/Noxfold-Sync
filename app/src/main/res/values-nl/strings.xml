@@ -1077,4 +1077,6 @@
     <string name="smart_no_folders">Geen gedeelde mappen beschikbaar</string>
     <string name="smart_sleeping">Synchronisatie-engine in slaapstand</string>
     <string name="smart_running">Wijzigingen controleren en synchroniseren</string>
+    <string name="saf_import_unsafe">Importeren is gepauzeerd. Herstel de toegang tot de oorspronkelijke SAF-map en wacht tot alle openstaande wijzigingen zijn opgeslagen. Probeer het daarna opnieuw.</string>
+    <string name="saf_remap_unsafe">Deze map bevat nog niet opgeslagen wijzigingen. Geef opnieuw toegang tot de oorspronkelijke map en wacht tot de wijzigingen zijn opgeslagen.</string>
 </resources>

@@ -1077,4 +1077,6 @@
     <string name="smart_no_folders">Keine freigegebenen Ordner verfügbar</string>
     <string name="smart_sleeping">Synchronisierung im Ruhezustand</string>
     <string name="smart_running">Änderungen werden geprüft und synchronisiert</string>
+    <string name="saf_import_unsafe">Import angehalten. Erlaube wieder den Zugriff auf den ursprünglichen SAF-Ordner und warte, bis alle ausstehenden Änderungen gespeichert sind. Versuche es dann erneut.</string>
+    <string name="saf_remap_unsafe">In diesem Ordner stehen Änderungen aus. Erlaube wieder den Zugriff auf den ursprünglichen Ordner und warte, bis die Änderungen gespeichert sind.</string>
 </resources>

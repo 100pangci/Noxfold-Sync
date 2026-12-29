@@ -1077,4 +1077,6 @@
     <string name="smart_no_folders">Нет доступных общих папок</string>
     <string name="smart_sleeping">Ядро синхронизации спит</string>
     <string name="smart_running">Проверка изменений и синхронизация</string>
+    <string name="saf_import_unsafe">Импорт приостановлен. Восстановите доступ к исходной папке SAF и дождитесь записи всех ожидающих изменений. Затем повторите попытку.</string>
+    <string name="saf_remap_unsafe">В этой папке есть несохранённые изменения. Снова разрешите доступ к исходной папке и дождитесь окончания записи.</string>
 </resources>

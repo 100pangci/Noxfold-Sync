@@ -50,6 +50,7 @@ abstract class SyncthingActivity : ComponentActivity(), ServiceConnection {
 
     override fun onResume() {
         super.onResume()
+        if (!isFinishing) com.nutomic.syncthingandroid.util.JobUtils.opened(this)
         // Ensure the service is started, not only bound: deep links (e.g. the
         // "device/folder shared" notification accept actions) can launch
         // activities directly without MainActivity ever running. A bound-only

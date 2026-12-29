@@ -1082,4 +1082,6 @@ IGNOROVAŤ PODMIENKY SPUSTENIA</string>
     <string name="smart_no_folders">Žiadne dostupné zdieľané priečinky</string>
     <string name="smart_sleeping">Jadro synchronizácie spí</string>
     <string name="smart_running">Kontrola zmien a synchronizácia</string>
+    <string name="saf_import_unsafe">Import je pozastavený. Obnovte prístup k pôvodnému priečinku SAF a počkajte na dokončenie zápisu čakajúcich zmien. Potom to skúste znova.</string>
+    <string name="saf_remap_unsafe">V tomto priečinku sú neuložené zmeny. Znova povoľte prístup k pôvodnému priečinku a počkajte na dokončenie zápisu.</string>
 </resources>

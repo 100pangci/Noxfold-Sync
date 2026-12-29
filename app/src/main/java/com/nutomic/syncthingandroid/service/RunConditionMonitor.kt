@@ -24,6 +24,7 @@ import com.nutomic.syncthingandroid.util.getCurrentWifiInfo
 import com.nutomic.syncthingandroid.util.logVerbose
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -59,6 +60,7 @@ class RunConditionMonitor(
          * so the OS has time to update the battery sticky broadcast.
          */
         private const val BATTERY_UPDATE_DELAY_MS = 5000L
+        private const val PAUSE_WRITE_RETRY_MS = 60_000L
 
         /**
          * Default values of the "Run on a time schedule" user preferences, in minutes.
@@ -98,11 +100,7 @@ class RunConditionMonitor(
      */
     private var timeConditionMatch: Boolean = false
 
-    // Avoid re-scheduling start if run conditions change while already running.
-    private var runAllowedStopScheduled: Boolean = false
-
-    private var triggeredSyncDurationS: Int = 10
-    private var triggeredSyncSleepIntervalS: Int = 10
+    private var windowStart: Long? = null
 
     private var syncStatusObserverHandle: Any? = null
 
@@ -126,14 +124,17 @@ class RunConditionMonitor(
         private set
     private var objectPauses: Map<String, Boolean>? = null
     private var closed = false
+    private var pauseRetryAt = 0L
     private var windowDeadline = 0L
+    private var windowFallback: Job? = null
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (service?.maintenance == true) return@OnSharedPreferenceChangeListener
         if (key == Constants.PREF_RUN_AS_ROOT) smart?.resetRoot()
-        if (key?.startsWith(Constants.PREF_OBJECT_PREFIX_FOLDER) == true ||
-            key?.startsWith(Constants.PREF_OBJECT_PREFIX_DEVICE) == true) smart?.configChanged()
+        val objectRule = key?.startsWith(Constants.PREF_OBJECT_PREFIX_FOLDER) == true ||
+            key?.startsWith(Constants.PREF_OBJECT_PREFIX_DEVICE) == true
         if (key in SmartPreferences.KEYS || key == Constants.PREF_BTNSTATE_FORCE_START_STOP ||
-            key == Constants.PREF_RUN_ON_TIME_SCHEDULE) updateShouldRunDecision()
+            key == Constants.PREF_RUN_ON_TIME_SCHEDULE || key == Constants.PREF_SYNC_DURATION_MINUTES ||
+            key == Constants.PREF_SLEEP_INTERVAL_MINUTES || objectRule) updateShouldRunDecision()
     }
 
     private fun seconds(key: String, default: String): Int {
@@ -192,20 +193,26 @@ class RunConditionMonitor(
         }
 
         preferences.registerOnSharedPreferenceChangeListener(prefListener)
-        if (preferences.getLong(Constants.PREF_LAST_RUN_TIME, 0) > SystemClock.elapsedRealtime()) {
-            preferences.edit().putLong(Constants.PREF_LAST_RUN_TIME, -604800000L).apply()
-        }
+        JobUtils.checkBoot(context)
         jobFired()
     }
 
     fun jobFired() {
+        if (closed || runtime.getBoolean(JobUtils.EXIT, false) || service?.maintenance == true) return
         val window = runtime.all["window"] as? Boolean
         runtime.edit().remove("window").apply()
         when {
             SmartPreferences.read(preferences).enabled -> {
                 if (smart == null) updateShouldRunDecision() else smart?.job()
             }
-            window != null && scheduled() -> onSyncTriggerFired(window)
+            // New jobs only wake the evaluator. A saved anchor always wins over a
+            // delayed job if a duration changed before the service could start.
+            window != null && scheduled() && !runtime.contains(JobUtils.WINDOW_START) ->
+                onSyncTriggerFired(window)
+            window != null -> {
+                windowDeadline = 0
+                updateShouldRunDecision()
+            }
             else -> updateShouldRunDecision()
         }
     }
@@ -217,7 +224,7 @@ class RunConditionMonitor(
         preferences.unregisterOnSharedPreferenceChangeListener(prefListener)
         smart?.stop(clear = false)
         monitorScope.cancel()
-        if (!smartMode || runtime.getBoolean(JobUtils.EXIT, false)) JobUtils.cancelAllScheduledJobs(context)
+        if (runtime.getBoolean(JobUtils.EXIT, false)) JobUtils.cancelAllScheduledJobs(context)
         if (syncStatusObserverHandle != null) {
             ContentResolver.removeStatusChangeListener(syncStatusObserverHandle)
             syncStatusObserverHandle = null
@@ -306,12 +313,72 @@ class RunConditionMonitor(
     }
 
     private fun onSyncTriggerFired(extraBeginActiveTimeWindow: Boolean) {
-        if (SmartPreferences.read(preferences).enabled || !scheduled()) return
-        timeConditionMatch = extraBeginActiveTimeWindow
-        runAllowedStopScheduled = false
-        windowDeadline = 0
-        preferences.edit().putLong(Constants.PREF_LAST_RUN_TIME, SystemClock.elapsedRealtime()).apply()
+        if (closed || runtime.getBoolean(JobUtils.EXIT, false) || service?.maintenance == true ||
+            SmartPreferences.read(preferences).enabled || !scheduled()) return
+        beginWindow(extraBeginActiveTimeWindow, SystemClock.elapsedRealtime())
         updateShouldRunDecision()
+    }
+
+    private fun beginWindow(active: Boolean, start: Long) {
+        timeConditionMatch = active
+        windowStart = start
+        windowDeadline = 0
+        runtime.edit().putLong(JobUtils.WINDOW_START, start)
+            .putBoolean(JobUtils.WINDOW_ACTIVE, active).apply()
+        preferences.edit().putLong(Constants.PREF_LAST_RUN_TIME, start).apply()
+    }
+
+    private fun resetWindow(now: Long) {
+        windowFallback?.cancel()
+        windowFallback = null
+        timeConditionMatch = false
+        windowStart = null
+        windowDeadline = 0
+        runtime.edit().remove("window").remove(JobUtils.WINDOW_START).remove(JobUtils.WINDOW_ACTIVE).apply()
+        preferences.edit().putLong(Constants.PREF_LAST_RUN_TIME, now).apply()
+    }
+
+    /** Recalculate from the current phase's anchor, independent of whether the core
+     * actually ran (force, a one-shot request or network rules can all override it).
+     * A delayed evaluation makes at most one transition, with no backlog of cycles. */
+    private fun updateWindow(now: Long, checkJob: Boolean) {
+        if (!scheduled()) {
+            if (windowStart != null || runtime.contains(JobUtils.WINDOW_START)) {
+                JobUtils.cancelAllScheduledJobs(context)
+                resetWindow(now)
+            }
+            return
+        }
+        if (windowStart == null) {
+            val last = preferences.all[Constants.PREF_LAST_RUN_TIME] as? Long ?: 0L
+            val saved = runtime.getLong(JobUtils.WINDOW_START, last)
+            beginWindow(saved <= now && runtime.getBoolean(JobUtils.WINDOW_ACTIVE, false),
+                if (saved in 0..now) saved else now)
+        }
+        fun deadline(): Long {
+            val length = when {
+                Constants.isRunningOnEmulator() -> 10
+                timeConditionMatch -> seconds(Constants.PREF_SYNC_DURATION_MINUTES, DEFAULT_SYNC_DURATION_MINUTES)
+                else -> seconds(Constants.PREF_SLEEP_INTERVAL_MINUTES, DEFAULT_SLEEP_INTERVAL_MINUTES)
+            }
+            return checkNotNull(windowStart) + length * 1000L
+        }
+        var due = deadline()
+        if (now >= due) {
+            beginWindow(!timeConditionMatch, now)
+            due = deadline()
+        }
+        if (windowDeadline == due && (!checkJob || JobUtils.windowPending(context))) return
+        windowFallback?.cancel()
+        windowDeadline = due
+        if (!JobUtils.scheduleWindow(context, due, !timeConditionMatch)) {
+            // A quota rejection must not leave a live fixed window running forever.
+            // This timer is only used if Android refuses the normal job.
+            windowFallback = monitorScope.launch {
+                delay((due - now).coerceAtLeast(1))
+                updateShouldRunDecision()
+            }
+        }
     }
 
     private fun scheduled() = preferences.getBoolean(Constants.PREF_RUN_ON_TIME_SCHEDULE, false)
@@ -320,12 +387,13 @@ class RunConditionMonitor(
     fun updateShouldRunDecision() = decide(refreshObjects = true)
     internal fun tick() = decide(refreshObjects = false)
 
-    internal fun stillAllowed(): Boolean = !closed && force() == Constants.BTNSTATE_NO_FORCE_START_STOP &&
+    internal fun stillAllowed(): Boolean = !closed && !runtime.getBoolean(JobUtils.EXIT, false) &&
+        force() == Constants.BTNSTATE_NO_FORCE_START_STOP &&
         decideShouldRun(ignoreWindow = true) && service?.maintenance != true && service?.protectSession != true
 
     internal fun requestOnce() {
         val owner = service ?: return
-        if (closed || force() == Constants.BTNSTATE_FORCE_STOP) {
+        if (closed || runtime.getBoolean(JobUtils.EXIT, false) || force() == Constants.BTNSTATE_FORCE_STOP) {
             owner.feedback(res.getString(R.string.reason_force_stop))
             return
         }
@@ -356,15 +424,25 @@ class RunConditionMonitor(
     }
 
     internal fun imported() {
+        pauseRetryAt = 0L
         releaseSmart()
-        val cleanup = runtime.edit().remove("rootDenied")
-        runtime.all.keys.filter { it.startsWith("conditional:") }.forEach { cleanup.remove(it) }
-        cleanup.apply()
+        runtime.edit().remove("rootDenied").remove(JobUtils.ONCE).apply()
         JobUtils.changeMode(context, false)
         smartMode = false
-        windowDeadline = 0
-        timeConditionMatch = false
+        resetWindow(SystemClock.elapsedRealtime())
         updateShouldRunDecision()
+    }
+
+    /** A rejected restriction must not leave an ineligible peer transferring.
+     * Stop through the usual channel and retry against disk before a fresh start. */
+    internal fun pauseWriteFailed(api: RestApi) {
+        if (closed || service?.api !== api || service.maintenance) return
+        pauseRetryAt = SystemClock.elapsedRealtime() + PAUSE_WRITE_RETRY_MS
+        updateShouldRunDecision()
+        monitorScope.launch {
+            delay(PAUSE_WRITE_RETRY_MS)
+            updateShouldRunDecision()
+        }
     }
 
     private fun decide(refreshObjects: Boolean) {
@@ -374,10 +452,7 @@ class RunConditionMonitor(
             releaseSmart()
             JobUtils.changeMode(context, settings.enabled)
             smartMode = settings.enabled
-            timeConditionMatch = false
-            windowDeadline = 0
-            runtime.edit().remove("window").apply()
-            preferences.edit().putLong(Constants.PREF_LAST_RUN_TIME, SystemClock.elapsedRealtime()).apply()
+            resetWindow(SystemClock.elapsedRealtime())
         }
         if (smartMode && smart == null && service != null) smart = SmartSync(service, this, settings)
         if (!smartMode && smart?.once == false) releaseSmart()
@@ -394,29 +469,7 @@ class RunConditionMonitor(
             objectPauses = current
             if (previous != null && previous != current) smart?.configChanged()
         }
-        val now = SystemClock.elapsedRealtime()
-        if (!Constants.isRunningOnEmulator()) {
-            triggeredSyncDurationS = seconds(Constants.PREF_SYNC_DURATION_MINUTES, DEFAULT_SYNC_DURATION_MINUTES)
-            triggeredSyncSleepIntervalS = seconds(Constants.PREF_SLEEP_INTERVAL_MINUTES, DEFAULT_SLEEP_INTERVAL_MINUTES)
-        }
-        if (!smartMode && scheduled()) {
-            if (timeConditionMatch && windowDeadline in 1..now) {
-                timeConditionMatch = false
-                preferences.edit().putLong(Constants.PREF_LAST_RUN_TIME, now).apply()
-            }
-            val last = preferences.getLong(Constants.PREF_LAST_RUN_TIME, 0)
-            if (!timeConditionMatch && now - last >= triggeredSyncSleepIntervalS * 1000L) timeConditionMatch = true
-            if (windowDeadline == 0L || runAllowedStopScheduled != timeConditionMatch) {
-                runAllowedStopScheduled = timeConditionMatch
-                windowDeadline = if (timeConditionMatch) now + triggeredSyncDurationS * 1000L
-                    else last + triggeredSyncSleepIntervalS * 1000L
-                JobUtils.scheduleSyncTriggerServiceJob(context, ((windowDeadline - now + 999) / 1000).toInt(), !timeConditionMatch)
-            }
-        } else if (!smartMode && windowDeadline != 0L) {
-            JobUtils.cancelAllScheduledJobs(context)
-            windowDeadline = 0
-            timeConditionMatch = false
-        }
+        if (!smartMode) updateWindow(SystemClock.elapsedRealtime(), refreshObjects)
         val previous = runDecisionExplanation
         val legal = decideShouldRun(ignoreWindow = smart != null || smartMode)
         val force = force()
@@ -436,8 +489,6 @@ class RunConditionMonitor(
         if (newShouldRun != lastDeterminedShouldRun) {
             lastDeterminedShouldRun = newShouldRun
             onShouldRunChangedListener.onShouldRunDecisionChanged(newShouldRun)
-            if (!smartMode && smart == null)
-                preferences.edit().putLong(Constants.PREF_LAST_RUN_TIME, now).apply()
         }
         if (previous != runDecisionExplanation) service?.reasonChanged(runDecisionExplanation)
     }
@@ -574,6 +625,10 @@ class RunConditionMonitor(
      */
     private fun decideShouldRun(ignoreWindow: Boolean = false): Boolean {
         runDecisionExplanation = ""
+        if (SystemClock.elapsedRealtime() < pauseRetryAt) {
+            runDecisionExplanation = res.getString(R.string.smart_incomplete)
+            return false
+        }
 
         // Get sync condition preferences.
         val prefBtnStateForceStartStop = preferences.getInt(
@@ -601,8 +656,7 @@ class RunConditionMonitor(
         if (!ignoreWindow && prefRunOnTimeSchedule && !timeConditionMatch) {
             // Currently, we aren't within a "SyncthingNative should run" time frame.
             logV("decideShouldRun: PREF_RUN_ON_TIME_SCHEDULE && !timeConditionMatch")
-            val minutes = ((SystemClock.elapsedRealtime() -
-                preferences.getLong(Constants.PREF_LAST_RUN_TIME, 0)) / (60 * 1000)).toInt()
+            val minutes = ((SystemClock.elapsedRealtime() - (windowStart ?: 0)) / (60 * 1000)).toInt()
             val minutesText: String = if (minutes == 0) {
                 res.getString(R.string.reason_not_within_time_frame_0_min)
             } else {
@@ -691,23 +745,9 @@ class RunConditionMonitor(
         return false
     }
 
-    /**
-     * Returns the desired paused state for the object with the given prefix and id
-     * according to its custom sync conditions,
-     * or null if custom sync conditions are disabled for it.
-     */
-    // A pause in config may belong to the user. Only release pauses this policy applied.
-    internal fun pauseFor(prefix: String, paused: Boolean, applying: Boolean = false): Boolean? {
-        val desired = getCustomSyncConditionsPause(prefix) ?: return null
-        if (smart == null) return desired
-        val key = "conditional:$prefix"
-        if (paused && !runtime.getBoolean(key, false)) return true
-        if (applying && desired != paused) {
-            if (desired) runtime.edit().putBoolean(key, true).apply()
-            else runtime.edit().remove(key).apply()
-        }
-        return desired
-    }
+    /** Read only. A preview for scope selection must never grant ownership. */
+    internal fun pauseFor(prefix: String, paused: Boolean): Boolean? =
+        ConditionalPauses.desired(context, prefix, paused, getCustomSyncConditionsPause(prefix))
 
     fun getCustomSyncConditionsPause(objectPrefixAndId: String): Boolean? {
         val customSyncConditionsEnabled = preferences.getBoolean(

@@ -1077,4 +1077,6 @@
     <string name="smart_no_folders">Nenhuma pasta compartilhada disponível</string>
     <string name="smart_sleeping">Mecanismo de sincronização em repouso</string>
     <string name="smart_running">Procurando alterações e sincronizando</string>
+    <string name="saf_import_unsafe">Importação pausada. Restaure o acesso à pasta SAF original e aguarde até que as alterações pendentes sejam salvas. Depois, tente de novo.</string>
+    <string name="saf_remap_unsafe">Esta pasta tem alterações pendentes. Autorize novamente o acesso à pasta original e aguarde até que as alterações sejam salvas.</string>
 </resources>

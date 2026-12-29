@@ -1109,4 +1109,6 @@
     <string name="smart_no_folders">Əlçatan paylaşılan qovluq yoxdur</string>
     <string name="smart_sleeping">Sinxronizasiya mühərriki yuxudadır</string>
     <string name="smart_running">Dəyişikliklər yoxlanılır və sinxronlaşdırılır</string>
+    <string name="saf_import_unsafe">İdxal dayandırılıb. Əvvəlcə ilkin SAF qovluğuna giriş icazəsini bərpa edin və gözləyən dəyişikliklərin yazılmasını gözləyin, sonra yenidən cəhd edin.</string>
+    <string name="saf_remap_unsafe">Bu qovluqda gözləyən dəyişikliklər var. İlkin qovluğa yenidən giriş icazəsi verin və dəyişikliklərin yazılmasını gözləyin.</string>
 </resources>

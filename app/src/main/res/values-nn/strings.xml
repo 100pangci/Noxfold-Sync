@@ -1077,4 +1077,6 @@
     <string name="smart_no_folders">Ingen delte mapper tilgjengelege</string>
     <string name="smart_sleeping">Synkroniseringsmotor i dvale</string>
     <string name="smart_running">Ser etter endringar og synkroniserer</string>
+    <string name="saf_import_unsafe">Importen er sett på pause. Gje tilgang til den opphavlege SAF-mappa på nytt, og vent til alle ventande endringar er lagra. Prøv så på nytt.</string>
+    <string name="saf_remap_unsafe">Denne mappa har ventande endringar. Gje tilgang til den opphavlege mappa på nytt, og vent til endringane er lagra.</string>
 </resources>

@@ -324,4 +324,117 @@ class SmartPolicyTest {
         assertEquals(Result.SUCCESS, stops.last())
         assertFalse(policy.pending || policy.requested || held)
     }
+
+    @Test fun newWorkAfterThreePartialRoundsIsNotBlockedBySleepingLaptop() = with(Rig()) {
+        repeat(3) { cycle(State.PARTIAL) }
+        assertEquals(time + 1_800_000L, policy.due())
+        val before = policy.save()
+        policy.restore(before)
+        policy.change()
+        assertEquals(time + 15_000L, policy.due())
+        assertEquals(before.failures, policy.save().failures)
+        assertEquals(before.retry, policy.save().retry)
+    }
+
+
+    @Test fun controlledHandshakeHasAnIndependentDeadlineAndFallback() = with(Rig()) {
+        launch()
+        val t0 = time
+        probe(State.OFFLINE)
+        assertEquals(t0 + 9_000L, policy.wakeAt)
+        time += 3_000
+        assertTrue(policy.peerHint())
+        repeat(100) { assertFalse(policy.peerHint()) }
+        time = policy.wakeAt
+        assertEquals(t0 + 4_500L, time)
+        assertFalse(policy.verifying)
+        policy.beginProbe()
+        probe(State.COMPLETE, revision = 1L)
+        time = policy.wakeAt
+        assertEquals(t0 + 64_500L, time)
+        policy.beginProbe()
+        probe(State.COMPLETE, revision = 1L)
+        assertEquals(listOf(Result.SUCCESS), stops)
+    }
+
+    @Test fun spuriousReconnectsExhaustOnlyThreeEarlyProbesAndKeepOfflineDeadline() = with(Rig()) {
+        launch()
+        val t0 = time
+        probe(State.OFFLINE)
+        var reads = 1
+        repeat(1200) {
+            time += 100
+            policy.invalidate(activityOnly = true)
+            policy.peerHint()
+            if (policy.wakeAt <= time) {
+                reads++
+                policy.beginProbe()
+                probe(State.OFFLINE, revision = reads.toLong())
+            }
+        }
+        assertEquals(5, reads)
+        assertEquals(t0 + 120_000L, time)
+        assertEquals(listOf(Result.OFFLINE), stops)
+        assertEquals(time + 300_000L, policy.due())
+    }
+
+    @Test fun mixedFailuresSurviveRecreationAndHealthyStartsWithoutMovingTheDeadline() = with(Rig()) {
+        val offline = SmartEvidence(State.PARTIAL, unresolved = setOf("shared-laptop", "work-laptop"))
+        repeat(3) {
+            launch()
+            policy.observe(offline)
+            time = policy.wakeAt
+            assertEquals(Result.PARTIAL, policy.observe(offline))
+            policy.finish(Result.PARTIAL)
+            held = false
+        }
+        val old = policy.save()
+        assertEquals(time + 1_800_000L, old.retry)
+        assertEquals(2, old.targets.size)
+        val restored = SmartPolicy(SmartPreferences(enabled = true), { time }, { 0L })
+        restored.restore(old)
+        restored.environment(true, true)
+        repeat(1000) { restored.change() }
+        assertEquals(time + 15_000, restored.due())
+        time = restored.due()
+        restored.start(true)
+        restored.ready(0)
+        restored.observe(offline)
+        time = restored.wakeAt
+        assertEquals(Result.PARTIAL, restored.observe(offline))
+        restored.finish(Result.PARTIAL)
+        assertEquals(old.targets, restored.save().targets)
+        assertEquals(old.retry, restored.due())
+        time = restored.due()
+        restored.start(true)
+        restored.ready(0)
+        restored.observe(SmartEvidence(State.COMPLETE))
+        time = restored.wakeAt
+        assertEquals(Result.SUCCESS, restored.observe(SmartEvidence(State.COMPLETE)))
+        restored.finish(Result.SUCCESS)
+        assertFalse(restored.pending)
+        assertTrue(restored.save().targets.isEmpty())
+    }
+
+
+    @Test fun handshakeBeforeFirstReadAndDuringReadSurvivesAnInconclusiveResponse() = with(Rig()) {
+        launch()
+        val start = time
+        assertTrue(policy.peerHint())
+        policy.beginProbe()
+        assertFalse(policy.peerHint())
+        probe(State.ACTIVE, revision = 1)
+        assertTrue(policy.wakeAt in (start + 1)..(start + 5_000))
+        time = policy.wakeAt
+        policy.beginProbe()
+        assertTrue(policy.peerHint())
+        probe(State.OFFLINE, revision = 2)
+        val due = time
+        time = policy.wakeAt
+        assertTrue(time in (due + 1)..(due + 5_000))
+        policy.beginProbe()
+        probe(State.COMPLETE, revision = 3)
+        assertEquals(time + 60_000, policy.wakeAt)
+    }
+
 }

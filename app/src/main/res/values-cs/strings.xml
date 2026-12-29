@@ -1077,4 +1077,6 @@
     <string name="smart_no_folders">Nejsou dostupné žádné sdílené složky</string>
     <string name="smart_sleeping">Jádro synchronizace spí</string>
     <string name="smart_running">Kontrola změn a synchronizace</string>
+    <string name="saf_import_unsafe">Import je pozastaven. Obnovte přístup k původní složce SAF a počkejte na dokončení zápisu čekajících změn. Pak to zkuste znovu.</string>
+    <string name="saf_remap_unsafe">V této složce jsou neuložené změny. Znovu povolte přístup k původní složce a počkejte na dokončení zápisu.</string>
 </resources>

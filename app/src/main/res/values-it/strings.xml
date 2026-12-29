@@ -1077,4 +1077,6 @@
     <string name="smart_no_folders">Nessuna cartella condivisa disponibile</string>
     <string name="smart_sleeping">Motore di sincronizzazione sospeso</string>
     <string name="smart_running">Verifica delle modifiche e sincronizzazione</string>
+    <string name="saf_import_unsafe">Importazione sospesa. Ripristina l’accesso alla cartella SAF originale e attendi che vengano salvate le modifiche in sospeso, quindi riprova.</string>
+    <string name="saf_remap_unsafe">Questa cartella contiene modifiche in sospeso. Autorizza di nuovo l’accesso alla cartella originale e attendi il completamento del salvataggio.</string>
 </resources>

@@ -1077,4 +1077,6 @@
     <string name="smart_no_folders">Нема доступних дељених фасцикли</string>
     <string name="smart_sleeping">Језгро синхронизације мирује</string>
     <string name="smart_running">Провера измена и синхронизација</string>
+    <string name="saf_import_unsafe">Увоз је паузиран. Вратите дозволу за приступ првобитној SAF фасцикли и сачекајте да се упишу измене на чекању. Затим покушајте поново.</string>
+    <string name="saf_remap_unsafe">У овој фасцикли има измена на чекању. Поново дозволите приступ првобитној фасцикли и сачекајте да се упис заврши.</string>
 </resources>

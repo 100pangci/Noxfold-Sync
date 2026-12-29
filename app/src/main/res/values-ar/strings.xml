@@ -1077,4 +1077,6 @@
     <string name="smart_no_folders">لا تتوفر مجلدات مشتركة</string>
     <string name="smart_sleeping">محرك المزامنة في وضع السكون</string>
     <string name="smart_running">جارٍ التحقق من التغييرات والمزامنة</string>
+    <string name="saf_import_unsafe">تم إيقاف الاستيراد مؤقتًا. استعد إذن الوصول إلى مجلد SAF الأصلي وانتظر حتى تكتمل كتابة التغييرات المعلّقة، ثم حاول مرة أخرى.</string>
+    <string name="saf_remap_unsafe">يحتوي هذا المجلد على تغييرات معلّقة. امنح إذن الوصول إلى المجلد الأصلي مجددًا وانتظر حتى تكتمل كتابة التغييرات.</string>
 </resources>

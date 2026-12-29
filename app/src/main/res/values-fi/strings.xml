@@ -1080,4 +1080,6 @@
     <string name="smart_no_folders">Ei käytettävissä olevia jaettuja kansioita</string>
     <string name="smart_sleeping">Synkronointiydin lepotilassa</string>
     <string name="smart_running">Tarkistetaan muutoksia ja synkronoidaan</string>
+    <string name="saf_import_unsafe">Tuonti keskeytettiin. Palauta alkuperäisen SAF-kansion käyttöoikeus ja odota, että odottavat muutokset tallennetaan. Yritä sitten uudelleen.</string>
+    <string name="saf_remap_unsafe">Tässä kansiossa on tallentamattomia muutoksia. Salli alkuperäisen kansion käyttö uudelleen ja odota, kunnes muutokset on tallennettu.</string>
 </resources>

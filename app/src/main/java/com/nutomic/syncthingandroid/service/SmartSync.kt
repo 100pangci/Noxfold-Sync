@@ -6,7 +6,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.SystemClock
-import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
 import androidx.core.content.ContextCompat
@@ -26,6 +25,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 /** Main-thread adapter. Only RunConditionMonitor can publish the resulting run decision. */
 internal class SmartSync(
@@ -36,7 +37,7 @@ internal class SmartSync(
 ) {
     private val prefs = service.preferences
     private val store = JobUtils.runtime(service)
-    private val boot = Settings.Global.getInt(service.contentResolver, Settings.Global.BOOT_COUNT, -1)
+    private val boot = JobUtils.bootCount(service)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val bridge = (service.application as SyncthingApp).safBridge
     private val policy = SmartPolicy(settings, clock)
@@ -55,6 +56,10 @@ internal class SmartSync(
     private var preparingSince = 0L
     private var apiReadyAt = 0L
     private var scanTimed = false
+    private val milestones = mutableSetOf<String>()
+    private fun mark(name: String) {
+        if (name == "final" || milestones.add(name)) Log.i("SmartSync", "milestone name=$name ms=${clock() - apiReadyAt}")
+    }
     private var folderList = emptyList<Folder>()
     private var scopeLoaded = false
     private var rootDenied = store.getBoolean("rootDenied", false)
@@ -91,7 +96,10 @@ internal class SmartSync(
         if (settings.enabled && boot >= 0 && store.getInt("boot", -2) == boot) {
             policy.restore(SmartPolicy.Saved(store.getBoolean("pending", true),
                 store.getLong("checked", -1), store.getLong("retry", 0),
-                store.getInt("failures", 0), store.getString("starts", "")!!.split(',').mapNotNull { it.toLongOrNull() }))
+                store.getInt("failures", 0), store.getString("starts", "")!!.split(',').mapNotNull { it.toLongOrNull() },
+                store.getBoolean("partial", false), store.getBoolean("fresh", false),
+                runCatching { Json.decodeFromString<Map<String, SmartPolicy.Retry>>(
+                    store.getString("targets", "{}") ?: "{}") }.getOrDefault(emptyMap())))
         }
         ContextCompat.registerReceiver(service, receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED),
             ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -112,6 +120,8 @@ internal class SmartSync(
         lastSaved = value
         store.edit().putInt("boot", boot).putBoolean("pending", value.pending)
             .putLong("checked", value.checked).putLong("retry", value.retry)
+            .putBoolean("partial", value.partial).putBoolean("fresh", value.changed)
+            .putString("targets", Json.encodeToString(value.targets))
             .putInt("failures", value.failures).putString("starts", value.starts.joinToString(",")).apply()
     }
 
@@ -134,6 +144,7 @@ internal class SmartSync(
         work = null
         launching = false
         unavailable = false
+        policy.scopeChanged()
         emptyUntil = 0
         scopeLoaded = false
         watcher.clear()
@@ -203,8 +214,7 @@ internal class SmartSync(
         // A sliding debounce window uses one in-process timer. Do not reschedule a job per file.
         val deadline = if (durable) at else now + policy.settings.intervalMs
         if (alarm <= now || alarm == Long.MAX_VALUE || deadline < alarm - 1000 || durable && deadline > alarm + 60_000) {
-            alarm = deadline
-            JobUtils.scheduleSmart(service, alarm)
+            if (JobUtils.scheduleSmart(service, deadline)) alarm = deadline
         }
     }
 
@@ -216,7 +226,7 @@ internal class SmartSync(
         (readyApi ?: service.api)?.let { it.onSmartActivity = null; it.onSmartIndexed = null; it.smartMonitoring = false }
         if (clear) {
             bridge.setSmartSleeping(false)
-            store.edit().remove("boot").remove("starts").remove("pending").remove("retry").apply()
+            store.edit().remove("boot").remove("starts").remove("partial").remove("fresh").remove("targets").remove("pending").remove("retry").apply()
         }
     }
 
@@ -286,15 +296,15 @@ internal class SmartSync(
             reason = R.string.smart_running
             if (service.currentState == SyncthingService.State.ACTIVE && service.api != null && readyApi !== service.api)
                 ready(service.api!!)
-            if (policy.nextProbe <= now && (!service.protectSession || readyApi == null)) {
+            if (policy.wakeAt <= now && (!service.protectSession || readyApi == null)) {
                 if (readyApi == null) {
                     finish(SmartPolicy.Result.FAILED)
                     return false
                 } else if (work == null) probe(readyApi!!)
             }
             if (active) {
-                val next = if (policy.nextProbe > now) policy.nextProbe else now + SmartPolicy.WAIT_SAMPLE
-                schedule(next, durable = policy.phase == SmartPolicy.Phase.VERIFY && policy.nextProbe > now)
+                val next = if (policy.wakeAt > now) policy.wakeAt else now + SmartPolicy.WAIT_SAMPLE
+                schedule(next, durable = policy.phase == SmartPolicy.Phase.VERIFY && policy.wakeAt > now)
                 return canLaunch
             }
         }
@@ -414,21 +424,28 @@ internal class SmartSync(
         if (!active || api === readyApi) return
         readyApi = api
         api.smartMonitoring = true
-        api.onSmartIndexed = { id, filenames ->
+        milestones.clear()
+        api.onSmartIndexed = { id, filenames, scanStarted ->
             scope.launch {
                 if (api === readyApi && overlap.isNotEmpty) {
                     overlap.indexed(id, filenames.asSequence().mapNotNull {
                         (it as? kotlinx.serialization.json.JsonPrimitive)?.content
-                    })
+                    }, scanStarted)
                 }
             }
         }
-        api.onSmartActivity = {
+        api.onSmartActivity = { type ->
             scope.launch {
-                if (api === readyApi && policy.phase == SmartPolicy.Phase.VERIFY) {
-                    policy.invalidate(activityOnly = true)
-                    monitor.tick()
+                if (api !== readyApi) return@launch
+                if (type == "ClusterConfigReceived") mark("handshake")
+                if (type == "RemoteIndexUpdated") mark("index")
+                val wasConfirming = policy.confirming
+                policy.invalidate(activityOnly = true)
+                val opportunity = when (type) {
+                    "DeviceConnected", "ClusterConfigReceived", "RemoteIndexUpdated" -> policy.peerHint()
+                    else -> false
                 }
+                if (wasConfirming || opportunity) monitor.tick()
             }
         }
         scanTimed = false
@@ -441,17 +458,25 @@ internal class SmartSync(
     private fun scanOverlap(api: RestApi) {
         if (scanJob?.isActive == true) return
         scanJob = scope.launch {
+            var retried = false
             while (api === readyApi && overlap.isNotEmpty) {
                 // Give the native watcher one bounded batch to index the change.
                 // A missing event still gets a targeted scan before idle can be confirmed.
                 delay(policy.settings.debounceMs)
                 val ranges = overlap.drain()
                 if (ranges.isEmpty()) break
+                var retry = false
                 for ((id, subs) in ranges) for (sub in subs) {
                     if (api !== readyApi) return@launch
                     Log.i("SmartSync", "scan scope=" + if (sub == null) "folder" else "sub")
-                    if (!api.smartScan(id, sub)) preparedWithFailures = true
+                    if (!api.smartScan(id, sub) && !retried && api === readyApi) {
+                        // Retain a single bounded retry. SmartProbe independently tracks
+                        // each failed range until the retry and an idle sample agree.
+                        overlap.add(id, sub.orEmpty())
+                        retry = true
+                    }
                 }
+                retried = retried || retry
             }
         }
     }
@@ -460,16 +485,21 @@ internal class SmartSync(
         val token = epoch
         val generation = policy.generation
         val final = policy.verifying
+        policy.beginProbe()
+        mark("firstProbe")
+        if (final && policy.confirming) mark("final")
         val revision = watcher.revision.get()
         work = scope.launch {
             try {
                 if (final) {
                     watchCurrentFolders(api)
-                    if (!bridge.verifySmartIdle() && !bridge.smartFailed) {
+                    if (bridge.verifySmartIdle()) preparedWithFailures = false
+                    else if (!bridge.smartFailed) {
                         policy.resample()
                         return@launch
                     }
                 }
+                Log.i("SmartSync", "probe begin")
                 val e = api.smartProbe()
                 // Keep the Android observer across the whole quiet period. The Go watcher
                 // can still be coalescing a write when the final idle sample is taken.
@@ -498,14 +528,23 @@ internal class SmartSync(
                     rootDenied = true
                     store.edit().putBoolean("rootDenied", true).apply()
                 }
+                if (e.state == SmartEvidence.State.COMPLETE || e.state == SmartEvidence.State.PARTIAL)
+                    mark("available")
                 val result = policy.observe(e, bridge.smartBusy || scanJob?.isActive == true,
                     wrongUid || preparedWithFailures || bridge.smartFailed)
+                if (policy.confirming) mark("candidate")
                 if (result != null && final && monitor.stillAllowed() && batteryAllowed() &&
                     api.smartRevision == e.revision && generation == policy.generation &&
                     api.smartProgress == e.progress && watcher.revision.get() == revision &&
                     !watcher.hasUndelivered && !service.protectSession) {
-                    if (result == SmartPolicy.Result.SUCCESS) api.confirmSmartCompletion(e)
-                    finish(result)
+                    if (!wrongUid && (result == SmartPolicy.Result.SUCCESS || result == SmartPolicy.Result.PARTIAL))
+                        api.confirmSmartCompletion(e)
+                    if (token != epoch || api !== readyApi) return@launch
+                    if (policy.generation != generation || api.smartRevision != e.revision ||
+                        api.smartProgress != e.progress || watcher.hasUndelivered ||
+                        watcher.revision.get() != revision || service.protectSession ||
+                        !monitor.stillAllowed() || !batteryAllowed()) policy.resample()
+                    else finish(result)
                 }
             } catch (cancel: CancellationException) {
                 throw cancel
@@ -532,6 +571,7 @@ internal class SmartSync(
         scanJob?.cancel()
         scanJob = null
         readyApi?.onSmartActivity = null
+        readyApi?.onSmartIndexed = null
         readyApi = null
         launching = false
         canLaunch = false

@@ -567,9 +567,10 @@ internal fun FolderListPage(
         val safBridge = (context.applicationContext as SyncthingApp).safBridge
         if (SafBridge.requiresBridge(uri)) {
             // Third-party provider root: path-stable re-authorization.
-            safBridge.reauthorize(target.path, uri)
+            val restored = safBridge.reauthorize(target.path, uri)
             Toast.makeText(
-                context, R.string.saf_bridge_folder_mapped, Toast.LENGTH_LONG
+                context, if (restored) R.string.saf_bridge_folder_mapped
+                else R.string.saf_remap_unsafe, Toast.LENGTH_LONG
             ).show()
         } else {
             // Plain storage location: no bridge mapping exists, so there is

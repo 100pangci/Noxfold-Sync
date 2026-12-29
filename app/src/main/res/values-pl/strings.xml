@@ -1077,4 +1077,6 @@
     <string name="smart_no_folders">Brak dostępnych folderów udostępnionych</string>
     <string name="smart_sleeping">Silnik synchronizacji uśpiony</string>
     <string name="smart_running">Sprawdzanie zmian i synchronizacja</string>
+    <string name="saf_import_unsafe">Import wstrzymany. Przywróć dostęp do pierwotnego folderu SAF i poczekaj na zapisanie oczekujących zmian. Następnie spróbuj ponownie.</string>
+    <string name="saf_remap_unsafe">Ten folder zawiera oczekujące zmiany. Ponownie zezwól na dostęp do pierwotnego folderu i poczekaj na zakończenie zapisu.</string>
 </resources>

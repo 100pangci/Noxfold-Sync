@@ -1077,4 +1077,6 @@
     <string name="smart_no_folders">Немає доступних спільних тек</string>
     <string name="smart_sleeping">Ядро синхронізації спить</string>
     <string name="smart_running">Перевірка змін і синхронізація</string>
+    <string name="saf_import_unsafe">Імпорт призупинено. Відновіть доступ до початкової папки SAF і дочекайтеся запису всіх змін у черзі. Потім повторіть спробу.</string>
+    <string name="saf_remap_unsafe">У цій папці є незбережені зміни. Знову надайте доступ до початкової папки та дочекайтеся завершення запису.</string>
 </resources>

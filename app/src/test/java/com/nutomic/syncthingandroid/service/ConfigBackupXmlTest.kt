@@ -72,6 +72,27 @@ class ConfigBackupXmlTest {
     }
 
     @Test
+    fun wellFormedButUnloadableConfigurationsFailPreflightAndOldGuiStillMigrates() {
+        val file = tmp.newFile()
+        listOf(
+            "<configuration/>",
+            "<configuration><gui/><options/></configuration>",
+            "<configuration><gui><address>127.0.0.1:8384</address></gui><options/></configuration>",
+            "<configuration><gui><address>127.0.0.1:8384</address><apikey>x</apikey></gui></configuration>",
+            "<configuration><gui><address>broken</address><apikey>x</apikey></gui><options/></configuration>",
+        ).forEach { xml ->
+            file.writeText(xml)
+            ConfigBackupManager.validateConfigXml(file)
+            assertThrows(IOException::class.java) { BackupConfig.read(file, requireLoadable = true) }
+        }
+        file.writeText("""<configuration version="27"><folder id="test" path="/test"/>
+            <gui><address>127.0.0.1:8384</address><apikey>x</apikey></gui><options/>
+        </configuration>""")
+        assertEquals(BackupConfig.Folder("test", "/test", ".stfolder"),
+            BackupConfig.read(file, requireLoadable = true).single())
+    }
+
+    @Test
     fun malformedAndIncompleteDocumentsAreRejectedBeforeReplacement() {
         val file = tmp.newFile()
         listOf(

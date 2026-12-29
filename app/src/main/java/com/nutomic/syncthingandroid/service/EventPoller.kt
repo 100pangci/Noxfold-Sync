@@ -73,6 +73,7 @@ class EventPoller(
     private val verboseLog: Boolean
 
     private var lastEventId: Long = 0
+    private val scanStarts = mutableMapOf<String, Long>()
 
     private var pollJob: Job? = null
 
@@ -168,7 +169,16 @@ class EventPoller(
      * Performs the actual event handling.
      */
     fun onEvent(event: Event, json: JsonElement) {
-        if (restApi.smartMonitoring) restApi.recordSmartEvent(event)
+        if (restApi.smartMonitoring) {
+            if (event.type == "StateChanged") event.data?.string("folder")?.let { id ->
+                scanStarts.remove(id)
+                if (event.data?.string("to") == "scanning") {
+                    runCatching { java.time.OffsetDateTime.parse(event.time).toInstant().toEpochMilli() }
+                        .getOrNull()?.let { scanStarts[id] = it }
+                }
+            }
+            restApi.recordSmartEvent(event)
+        }
         when (event.type) {
             "ConfigSaved" -> {
                 logV("Forwarding ConfigSaved event to RestApi to get the updated config.")
@@ -450,7 +460,9 @@ class EventPoller(
             return
         }
         if (folderId != null && restApi.smartMonitoring) {
-            restApi.onSmartIndexed?.invoke(folderId, filenames)
+            val begin = scanStarts[folderId]
+            val end = runCatching { java.time.OffsetDateTime.parse(dateTimeStamp).toInstant().toEpochMilli() }.getOrNull()
+            restApi.onSmartIndexed?.invoke(folderId, filenames, begin?.takeIf { end != null && end >= it })
         }
         for (i in filenames.indices) {
             val filename = (filenames[i] as? JsonPrimitive)?.contentOrNull.orEmpty()

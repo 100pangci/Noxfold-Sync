@@ -1125,4 +1125,6 @@
     <string name="smart_no_folders">Няма даступных агульных папак</string>
     <string name="smart_sleeping">Ядро сінхранізацыі спіць</string>
     <string name="smart_running">Праверка змен і сінхранізацыя</string>
+    <string name="saf_import_unsafe">Імпарт прыпынены. Аднавіце доступ да зыходнай папкі SAF і дачакайцеся запісу ўсіх змен, затым паўтарыце спробу.</string>
+    <string name="saf_remap_unsafe">У гэтай папцы ёсць незапісаныя змены. Зноў дайце доступ да зыходнай папкі і дачакайцеся завяршэння запісу.</string>
 </resources>

@@ -1079,4 +1079,6 @@
     <string name="smart_no_folders">沒有可同步的共用資料夾</string>
     <string name="smart_sleeping">同步核心已休眠</string>
     <string name="smart_running">正在檢查並同步</string>
+    <string name="saf_import_unsafe">匯入已暫停。請先恢復原 SAF 資料夾的存取權限，等候所有待處理的變更寫入完成後再試一次。</string>
+    <string name="saf_remap_unsafe">此資料夾有尚未完成的變更。請重新授權存取原資料夾，並等候寫入完成。</string>
 </resources>

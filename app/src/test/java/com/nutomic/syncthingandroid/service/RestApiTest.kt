@@ -5,9 +5,12 @@ import androidx.test.core.app.ApplicationProvider
 import com.nutomic.syncthingandroid.SyncthingApp
 import com.nutomic.syncthingandroid.model.Folder
 import com.nutomic.syncthingandroid.model.SystemStatus
+import com.nutomic.syncthingandroid.util.JobUtils
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
@@ -19,11 +22,14 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
@@ -121,6 +127,7 @@ class RestApiTest {
      * responses), falling back to the canned startup bodies.
      */
     private class StartupDispatcher : Dispatcher() {
+        @Volatile var beforeConfigReply: (() -> Unit)? = null
         private val queuedResponses = java.util.concurrent.LinkedBlockingQueue<MockResponse>()
         private val pathResponses = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.LinkedBlockingQueue<MockResponse>>()
         val hits = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
@@ -155,6 +162,7 @@ class RestApiTest {
             hits.computeIfAbsent(path.substringBefore('?')) {
                 java.util.concurrent.atomic.AtomicInteger()
             }.incrementAndGet()
+            if (request.method == "POST" && pathKey == "/rest/system/config") beforeConfigReply?.invoke()
             return response
         }
     }
@@ -227,6 +235,74 @@ class RestApiTest {
 
         awaitPathHit("/rest/cluster/pending/devices")
         awaitPathHit("/rest/cluster/pending/folders")
+    }
+
+    @Test
+    fun rejectedConditionalWritesKeepConfirmedConfigAndPauseOwnership() = runBlocking {
+        val monitor = mock<RunConditionMonitor>()
+        val keys = listOf(Constants.PREF_OBJECT_PREFIX_FOLDER + "f1",
+            Constants.PREF_OBJECT_PREFIX_DEVICE + REMOTE_DEVICE_ID)
+        JobUtils.runtime(context).edit().clear().commit()
+        restApi.readConfigFromRestApi()
+        awaitConfigLoaded()
+        fun checkConfig(expected: Boolean) {
+            assertEquals(expected, restApi.folders.single().paused)
+            assertEquals(expected, restApi.getDevices(true).single { it.deviceID == REMOTE_DEVICE_ID }.paused)
+            assertFalse(restApi.getDevices(true).single { it.deviceID == LOCAL_DEVICE_ID }.paused)
+            for (key in keys) assertEquals(!expected, ConditionalPauses.manual(context, key, true))
+        }
+        for (pause in listOf(true, false)) {
+            for (key in keys) whenever(monitor.pauseFor(key, !pause)).thenReturn(pause)
+            dispatcher.enqueueFor("/rest/system/config", MockResponse().setResponseCode(500))
+            assertTrue(runCatching { restApi.applyPausesAndWait(monitor) }.isFailure)
+            checkConfig(!pause)
+            dispatcher.enqueueFor("/rest/system/config", MockResponse().setResponseCode(200))
+            restApi.applyPausesAndWait(monitor)
+            checkConfig(pause)
+        }
+    }
+
+    @Test
+    fun concurrentManualTakeoverWinsAfterPendingAutomaticPostAndRejectedManualSaveKeepsOwnership() = runBlocking {
+        val monitor = mock<RunConditionMonitor>()
+        val folder = Constants.PREF_OBJECT_PREFIX_FOLDER + "f1"
+        val device = Constants.PREF_OBJECT_PREFIX_DEVICE + REMOTE_DEVICE_ID
+        val keys = listOf(folder, device)
+        JobUtils.runtime(context).edit().clear().commit()
+        restApi.readConfigFromRestApi()
+        awaitConfigLoaded()
+        for (key in keys) whenever(monitor.pauseFor(key, false)).thenReturn(true)
+        val sent = CountDownLatch(1)
+        val respond = CountDownLatch(1)
+        dispatcher.beforeConfigReply = {
+            sent.countDown()
+            respond.await(5, TimeUnit.SECONDS)
+        }
+        dispatcher.enqueueFor("/rest/system/config", MockResponse().setResponseCode(200))
+        val inFlight = async(start = CoroutineStart.UNDISPATCHED) { restApi.applyPausesAndWait(monitor) }
+        assertTrue(sent.await(5, TimeUnit.SECONDS))
+        assertFalse(restApi.folders.single().paused)
+        keys.forEach { assertTrue(ConditionalPauses.manual(context, it, true)) }
+        val draftFolder = restApi.folders.single()
+        val draftDevice = restApi.getDevices(true).single { it.deviceID == REMOTE_DEVICE_ID }
+        dispatcher.enqueueFor("/rest/system/config", MockResponse().setResponseCode(200))
+        val takeover = async(start = CoroutineStart.UNDISPATCHED) {
+            restApi.editFolderAndWait(draftFolder, pause = true)
+        }
+        assertFalse(takeover.isCompleted)
+        respond.countDown()
+        inFlight.await()
+        takeover.await()
+        assertTrue(ConditionalPauses.manual(context, folder, true))
+        assertFalse(ConditionalPauses.manual(context, device, true))
+        dispatcher.enqueueFor("/rest/system/config", MockResponse().setResponseCode(503))
+        assertTrue(runCatching { restApi.editDeviceAndWait(draftDevice, pause = true) }.isFailure)
+        assertFalse(ConditionalPauses.manual(context, device, true))
+        dispatcher.enqueueFor("/rest/system/config", MockResponse().setResponseCode(200))
+        restApi.editDeviceAndWait(draftDevice, pause = true)
+        assertTrue(ConditionalPauses.manual(context, device, true))
+        assertTrue(restApi.folders.single().paused)
+        assertTrue(restApi.getDevices(true).single { it.deviceID == REMOTE_DEVICE_ID }.paused)
     }
 
     @Test

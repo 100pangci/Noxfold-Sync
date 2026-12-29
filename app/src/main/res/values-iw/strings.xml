@@ -1077,4 +1077,6 @@
     <string name="smart_no_folders">אין תיקיות משותפות זמינות</string>
     <string name="smart_sleeping">מנוע הסנכרון במצב שינה</string>
     <string name="smart_running">בדיקת שינויים וסנכרון</string>
+    <string name="saf_import_unsafe">הייבוא הושהה. יש להחזיר את הרשאת הגישה לתיקיית ה־SAF המקורית ולהמתין לסיום כתיבת השינויים הממתינים, ואז לנסות שוב.</string>
+    <string name="saf_remap_unsafe">בתיקייה זו יש שינויים ממתינים. יש לאשר מחדש את הגישה לתיקייה המקורית ולהמתין לסיום הכתיבה.</string>
 </resources>

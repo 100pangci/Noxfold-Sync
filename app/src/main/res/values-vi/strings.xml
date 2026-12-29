@@ -1077,4 +1077,6 @@
     <string name="smart_no_folders">Không có thư mục chia sẻ khả dụng</string>
     <string name="smart_sleeping">Bộ máy đồng bộ đang ngủ</string>
     <string name="smart_running">Đang kiểm tra thay đổi và đồng bộ</string>
+    <string name="saf_import_unsafe">Đã tạm dừng nhập. Hãy cấp lại quyền truy cập vào thư mục SAF ban đầu và chờ ghi xong các thay đổi đang chờ xử lý, sau đó thử lại.</string>
+    <string name="saf_remap_unsafe">Thư mục này có các thay đổi đang chờ xử lý. Hãy cấp lại quyền truy cập vào thư mục ban đầu và chờ ghi xong các thay đổi.</string>
 </resources>

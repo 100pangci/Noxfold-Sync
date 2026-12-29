@@ -1108,4 +1108,6 @@
     <string name="smart_no_folders">Non hai cartafoles compartidos dispoñibles</string>
     <string name="smart_sleeping">Motor de sincronización en repouso</string>
     <string name="smart_running">Buscando cambios e sincronizando</string>
+    <string name="saf_import_unsafe">Importación en pausa. Restablece o acceso ao cartafol SAF orixinal e agarda a que se garden os cambios pendentes. Despois, téntao de novo.</string>
+    <string name="saf_remap_unsafe">Este cartafol ten cambios pendentes. Volve autorizar o acceso ao cartafol orixinal e agarda a que se garden os cambios.</string>
 </resources>

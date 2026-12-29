@@ -258,10 +258,18 @@ fun FolderEditScreen(
                     // configured path and reset the stale snapshot. Deciding by the
                     // path (NOT by grant state) is important: the fresh grant taken
                     // above would mask a lost-grant situation and skip the reset.
-                    safBridge.reauthorize(currentPath, uri)
+                    if (!safBridge.reauthorize(currentPath, uri)) {
+                        Toast.makeText(context, R.string.saf_remap_unsafe, Toast.LENGTH_LONG).show()
+                        return@rememberLauncherForActivityResult
+                    }
                     currentPath
                 } else {
-                    safBridge.register(uri)
+                    try {
+                        safBridge.register(uri)
+                    } catch (_: IllegalStateException) {
+                        Toast.makeText(context, R.string.saf_remap_unsafe, Toast.LENGTH_LONG).show()
+                        return@rememberLauncherForActivityResult
+                    }
                 }
                 holder.folderUri = uri
                 onPickedPath(context, holder, forwardedPath)
@@ -654,6 +662,7 @@ private suspend fun initFolderEditState(
             navigator.navigateBack()
             return
         }
+        found.paused = configRouter.userPause(Constants.PREF_OBJECT_PREFIX_FOLDER + found.id, found.paused)
         holder.baseFolder = deepCopy(found)
         holder.folder = found
     }
@@ -797,6 +806,7 @@ private suspend fun resyncCleanDraftFromApi(
         navigator.navigateBack()
         return
     }
+    live.paused = configRouter.userPause(Constants.PREF_OBJECT_PREFIX_FOLDER + live.id, live.paused)
     // Swapping the folder object invalidates every reader of holder.folder and
     // recomposes the whole editor tree. Skip the swap when the fresh copy is
     // content-identical to the draft (the common case: init already loaded from

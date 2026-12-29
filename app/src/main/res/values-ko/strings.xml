@@ -1077,4 +1077,6 @@
     <string name="smart_no_folders">사용 가능한 공유 폴더 없음</string>
     <string name="smart_sleeping">동기화 엔진 절전 중</string>
     <string name="smart_running">변경 사항 확인 및 동기화 중</string>
+    <string name="saf_import_unsafe">가져오기를 일시 중지했습니다. 원래 SAF 폴더에 대한 접근 권한을 복원하고 대기 중인 변경 사항이 모두 저장되면 다시 시도하세요.</string>
+    <string name="saf_remap_unsafe">이 폴더에 저장되지 않은 변경 사항이 있습니다. 원래 폴더에 대한 접근을 다시 허용하고 저장이 완료될 때까지 기다리세요.</string>
 </resources>

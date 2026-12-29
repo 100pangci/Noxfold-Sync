@@ -1077,4 +1077,6 @@
     <string name="smart_no_folders">Inga delade mappar tillgängliga</string>
     <string name="smart_sleeping">Synkroniseringsmotorn vilar</string>
     <string name="smart_running">Söker efter ändringar och synkroniserar</string>
+    <string name="saf_import_unsafe">Importen har pausats. Återställ åtkomsten till den ursprungliga SAF-mappen och vänta tills alla väntande ändringar har sparats. Försök sedan igen.</string>
+    <string name="saf_remap_unsafe">Den här mappen har väntande ändringar. Tillåt åtkomst till den ursprungliga mappen igen och vänta tills ändringarna har sparats.</string>
 </resources>

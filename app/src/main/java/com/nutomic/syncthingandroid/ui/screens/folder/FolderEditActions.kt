@@ -178,7 +178,7 @@ internal object FolderEditActions {
                         api, merged, ignoreListText.split("\n").toTypedArray()
                     )
                 }
-                configRouter.updateFolder(api, merged)
+                configRouter.editFolderAndWait(api, merged, folder.paused.takeIf { it != baseline.paused })
                 preferences.edit().putBoolean(
                     Constants.DYN_PREF_OBJECT_FOLDER_RUN_SCRIPT(merged.id),
                     runScript

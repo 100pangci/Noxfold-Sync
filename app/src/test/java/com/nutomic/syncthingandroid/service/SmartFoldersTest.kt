@@ -32,17 +32,19 @@ class SmartFoldersTest {
     }
 
     @Test fun indexEventsOnlyCoverQueuedExactPaths() {
-        val ranges = ScanRanges()
+        var now = 0L
+        val ranges = ScanRanges({ now }, { now })
         ranges.add("one", "old")
         ranges.add("one", "new")
         ranges.add("two", "new")
         ranges.add("three", "")
         ranges.add("four", "whole")
-        ranges.indexed("one", sequenceOf("new"))
-        ranges.indexed("two", sequenceOf("new"))
+        now = 20
+        ranges.indexed("one", sequenceOf("new"), 10)
+        ranges.indexed("two", sequenceOf("new"), 10)
         ranges.add("two", "new")
-        ranges.indexed("three", sequenceOf("one", "two"))
-        ranges.indexed("four", sequenceOf("whole"))
+        ranges.indexed("three", sequenceOf("one", "two"), 10)
+        ranges.indexed("four", sequenceOf("whole"), 10)
         assertEquals(mapOf("one" to listOf("old"), "two" to listOf("new"), "three" to listOf(null)), ranges.drain())
     }
 
@@ -106,4 +108,35 @@ class SmartFoldersTest {
         assertTrue(callbacks.isEmpty())
         assertEquals(before, batches.size)
     }
+
+    @Test fun delayedIndexOfV1CannotCancelV2WithTheSamePath() {
+        val ranges = ScanRanges()
+        ranges.add("camera", "burst/frame")
+        ranges.add("camera", "burst/frame")
+        ranges.indexed("camera", sequenceOf("burst/frame"))
+        assertEquals(mapOf("camera" to listOf("burst/frame")), ranges.drain())
+    }
+
+
+    @Test fun scanBoundaryMustPostdateLatestWriteAndClockJumpsFallBackToTargetedScan() {
+        var now = 1L
+        var uptime = now
+        val ranges = ScanRanges({ now }, { uptime })
+        ranges.add("a", "frame")
+        now = 20
+        uptime = now
+        ranges.add("a", "frame")
+        ranges.indexed("a", sequenceOf("frame"), 10)
+        assertTrue(ranges.isNotEmpty)
+        now = 25
+        uptime = now
+        ranges.add("a", "replacement")
+        ranges.indexed("a", sequenceOf("frame","replacement"), 23)
+        assertEquals(mapOf("a" to listOf("replacement")), ranges.drain())
+        ranges.add("a", "second")
+        now += 60_000
+        ranges.indexed("a", sequenceOf("second"), now - 1)
+        assertTrue(ranges.isNotEmpty)
+    }
+
 }

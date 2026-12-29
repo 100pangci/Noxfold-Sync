@@ -1077,4 +1077,6 @@
     <string name="smart_no_folders">No hi ha cap carpeta compartida disponible</string>
     <string name="smart_sleeping">Motor de sincronització en repòs</string>
     <string name="smart_running">S’estan cercant canvis i sincronitzant</string>
+    <string name="saf_import_unsafe">S’ha aturat la importació. Restabliu l’accés a la carpeta SAF original i espereu que s’acabin de desar els canvis pendents. Després, torneu-ho a provar.</string>
+    <string name="saf_remap_unsafe">Aquesta carpeta té canvis pendents. Torneu a autoritzar l’accés a la carpeta original i espereu que es desin els canvis.</string>
 </resources>

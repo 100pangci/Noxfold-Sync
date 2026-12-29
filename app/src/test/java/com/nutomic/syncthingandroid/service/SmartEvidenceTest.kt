@@ -171,6 +171,10 @@ class SmartEvidenceTest {
                 ApiClient.URI_CONNECTIONS -> links
                 ApiClient.URI_DB_STATUS -> if (params["folder"] == "b") throw IOException()
                     else local.replace("idle", "syncing")
+                ApiClient.URI_DB_COMPLETION -> {
+                    assertEquals("b", params["folder"])
+                    peer
+                }
                 else -> error("Unexpected request")
             }
         }
@@ -218,4 +222,80 @@ class SmartEvidenceTest {
         probe.scanFinished("a", false)
         assertEquals(State.FAILED, read().state)
     }
+
+    @Test fun oneBrokenFileCannotHideAnotherPeerPullingTheSameFolder() = runTest {
+        val damaged = local.replace("\"errors\":0", "\"errors\":1")
+        val first = read(damaged, peer.replace("\"needBytes\":0", "\"needBytes\":90000"))
+        assertEquals(State.WAITING, first.state)
+        val next = read(damaged, peer.replace("\"needBytes\":0", "\"needBytes\":80000"))
+        assertTrue(next.progress > first.progress)
+        assertEquals(State.FAILED, read(damaged).state)
+    }
+
+    @Test fun completeFolderCanNotifyWhileAnotherTargetStaysOffline() = runTest {
+        probe.configure(listOf(share, share.copy(id = "b", devices = setOf("laptop"))))
+        event("RemoteIndexUpdated", """{"folder":"a","device":"nas","items":1,"sequence":17}""")
+        event("RemoteIndexUpdated", """{"folder":"b","device":"laptop","items":1,"sequence":21}""")
+        val snapshot = read()
+        assertEquals(State.PARTIAL, snapshot.state)
+        assertEquals(mapOf("a" to "nas"), probe.takeCompletions(snapshot))
+        assertTrue(probe.takeCompletions(read()).isEmpty())
+    }
+
+    @Test fun retryAfterFailedScanMustBeVerifiedByFreshStatus() = runTest {
+        probe.scanStarted()
+        probe.scanFinished("a", false)
+        assertEquals(State.FAILED, read().state)
+        probe.scanStarted()
+        probe.scanFinished("a", true)
+        assertEquals(State.ACTIVE, read(local.replace("idle","scanning")).state)
+        val recovered = read()
+        assertEquals(State.COMPLETE, recovered.state)
+        assertEquals(recovered, read())
+    }
+
+    @Test fun repeatedHandshakeDoesNotExtendAnIdleCandidate() {
+        assertTrue(event("ClusterConfigReceived", """{"device":"nas"}"""))
+        val before = probe.revision
+        repeat(100) { event("ClusterConfigReceived", """{"device":"nas"}""") }
+        assertEquals(before, probe.revision)
+    }
+
+
+    @Test fun unrelatedRetriesAndOlderScansCannotForgiveFailure() = runTest {
+        val first = probe.scanStarted()
+        val second = probe.scanStarted()
+        probe.scanFinished("a", false, "x", second)
+        probe.scanFinished("a", true, "x", first)
+        assertEquals(State.FAILED, read().state)
+        probe.scanFinished("a", true, "y", probe.scanStarted())
+        assertEquals(State.FAILED, read().state)
+        probe.scanFinished("a", true, "x", probe.scanStarted())
+        assertEquals(State.FAILED, read(status = local.replace("\"errors\":0","\"errors\":2")).state)
+        assertEquals(State.COMPLETE, read().state)
+    }
+
+    @Test fun matchingCachedSequencesCannotOverruleANewerRemoteEvent() = runTest {
+        event("RemoteIndexUpdated", """{"folder":"a","device":"nas","items":1,"sequence":18}""")
+        assertEquals(State.WAITING, read().state)
+        val advanced = local.replace("17", "18")
+        val current = peer.replace("17", "18")
+        assertEquals(State.WAITING, read(advanced.replace("\"needDeletes\":0","\"needDeletes\":1"), current).state)
+        val verified = read(advanced, current)
+        assertEquals(State.COMPLETE, verified.state)
+        assertEquals(mapOf("a" to "nas"), probe.takeCompletions(verified))
+        assertFalse(event("RemoteIndexUpdated", """{"folder":"a","device":"nas","items":1,"sequence":17}"""))
+        assertTrue(probe.takeCompletions(read(advanced,current)).isEmpty())
+    }
+
+    @Test fun sharedFolderWithAnOfflineLaptopCannotSendACompletion() = runTest {
+        probe.configure(listOf(share.copy(devices = setOf("nas","laptop"))))
+        event("RemoteIndexUpdated", """{"folder":"a","device":"nas","items":1,"sequence":17}""")
+        val partial = read()
+        assertEquals(State.PARTIAL, partial.state)
+        assertEquals(1, partial.unresolved.size)
+        assertTrue(partial.completeFolders.isEmpty())
+        assertTrue(probe.takeCompletions(partial).isEmpty())
+    }
+
 }

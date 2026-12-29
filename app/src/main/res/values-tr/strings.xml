@@ -1077,4 +1077,6 @@
     <string name="smart_no_folders">Kullanılabilir paylaşılan klasör yok</string>
     <string name="smart_sleeping">Eşitleme motoru uykuda</string>
     <string name="smart_running">Değişiklikler denetleniyor ve eşitleniyor</string>
+    <string name="saf_import_unsafe">İçe aktarma duraklatıldı. Özgün SAF klasörüne erişim iznini geri yükleyin ve bekleyen değişikliklerin yazılmasını bekleyin. Ardından yeniden deneyin.</string>
+    <string name="saf_remap_unsafe">Bu klasörde bekleyen değişiklikler var. Özgün klasöre yeniden erişim izni verin ve yazma işleminin tamamlanmasını bekleyin.</string>
 </resources>

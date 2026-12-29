@@ -70,10 +70,13 @@ class SyncthingService : Service() {
         // Android can recreate the service while its predecessor is still joining its child.
         private val shutdownMutex = Mutex()
         private var current: SyncthingService? = null
-        internal fun dispatchJob(): Boolean {
+        internal fun dispatchJob(token: Long): Boolean {
             val owner = current ?: return false
             val monitor = owner.runConditionMonitor ?: return false
-            owner.serviceScope.launch(Dispatchers.Main) { monitor.jobFired() }
+            owner.serviceScope.launch(Dispatchers.Main) {
+                if (current === owner && JobUtils.runtime(owner).getLong(JobUtils.TOKEN, 0) == token)
+                    monitor.jobFired()
+            }
             return true
         }
 
@@ -322,6 +325,8 @@ class SyncthingService : Service() {
     private var storagePermissionGranted = false
 
     private lateinit var configBackupManager: ConfigBackupManager
+    private var importRecovery: Job? = null
+    internal val unsafeImport get() = configBackupManager.unsafeImport
 
     private lateinit var httpsCertManager: HttpsCertManager
 
@@ -370,9 +375,31 @@ class SyncthingService : Service() {
         }
         // Install the callback before starting bridges. The first reconcile is immediate and
         // may finish before the REST API exists.
-        app.safBridge.setSmartSleeping(SmartPreferences.read(preferences).enabled)
-        app.safBridge.startAll()
+        if (configBackupManager.pendingImport) {
+            // Do not expose a partially installed mapping to either side of a bridge.
+            // The old process may have exited between any two database/file renames.
+            maintenanceInProgress = true
+            importRecovery = serviceScope.launch {
+                val recovered = withContext(Dispatchers.IO) { configBackupManager.recoverInterruptedImport() }
+                if (current !== this@SyncthingService) return@launch
+                if (recovered) {
+                    app.safBridge.resumeAfterConfigImport(false)
+                    maintenanceInProgress = false
+                    startSafMonitoring()
+                } else {
+                    onServiceStateChange(State.ERROR)
+                    feedback(getString(R.string.saf_import_unsafe))
+                }
+            }
+        } else startSafMonitoring()
         preferences.registerOnSharedPreferenceChangeListener(syncthingCameraPrefListener)
+    }
+
+    private fun startSafMonitoring() {
+        if (maintenanceInProgress || JobUtils.runtime(this).getBoolean(JobUtils.EXIT, false)) return
+        val bridge = (application as SyncthingApp).safBridge
+        bridge.setSmartSleeping(SmartPreferences.read(preferences).enabled)
+        bridge.startAll()
     }
 
     /**
@@ -380,14 +407,33 @@ class SyncthingService : Service() {
      */
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Log.d(TAG, "onStartCommand")
-        val runtime = JobUtils.runtime(this)
-        if ((intent == null || intent.action == ACTION_JOB) && runtime.getBoolean(JobUtils.EXIT, false)) {
+        val recovery = importRecovery
+        if (recovery?.isActive == true) {
+            notificationHandler.updatePersistentNotification(this)
+            serviceScope.launch {
+                recovery.join()
+                if (current === this@SyncthingService) onStartCommand(intent, flags, startId)
+            }
+            return START_STICKY
+        }
+        if (!configBackupManager.safeToResume) {
             notificationHandler.updatePersistentNotification(this)
             stopSelf(startId)
             return START_NOT_STICKY
         }
-        if (intent != null && intent.action != ACTION_JOB && runtime.contains(JobUtils.EXIT))
-            runtime.edit().remove(JobUtils.EXIT).apply()
+        val runtime = JobUtils.runtime(this)
+        if (intent?.action == ACTION_JOB &&
+            intent.getLongExtra(JobUtils.TOKEN, -1) != runtime.getLong(JobUtils.TOKEN, 0)) {
+            if (runConditionMonitor != null) return START_STICKY
+            notificationHandler.updatePersistentNotification(this)
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        if (runtime.getBoolean(JobUtils.EXIT, false)) {
+            notificationHandler.updatePersistentNotification(this)
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         storagePermissionGranted = PermissionUtil.haveStoragePermission(this)
         if (!storagePermissionGranted) {
             Log.e(TAG, "User revoked storage permission. Stopping service.")
@@ -404,6 +450,7 @@ class SyncthingService : Service() {
         // to run/terminate syncthing. After initial run conditions are collected
         // the first decision is sent to [onShouldRunDecisionChanged].
         val newMonitor = runConditionMonitor == null
+        if (newMonitor) startSafMonitoring()
         if (newMonitor && (intent?.action == ACTION_SYNC_ONCE || intent?.action == ACTION_JOB) &&
             !Constants.getConfigFile(this).exists()) {
             notificationHandler.updatePersistentNotification(this)
@@ -625,34 +672,11 @@ class SyncthingService : Service() {
         // Cold starts apply custom pauses on IO while loading the launch config.
     }
 
-    private fun applyDiskConditions(runConditionMonitor: RunConditionMonitor): ConfigXml {
-        var changed = false
-        val xml = ConfigXml(this)
-        xml.loadConfig()
-        for (folder in xml.folders) {
-            val key = Constants.PREF_OBJECT_PREFIX_FOLDER + folder.id
-            val pause = runConditionMonitor.pauseFor(key, folder.paused, applying = true) ?: continue
-            if (folder.paused != pause) {
-                xml.setFolderPause(folder.id, pause)
-                changed = true
-            }
-        }
-        for (device in xml.getDevices(false)) {
-            val key = Constants.PREF_OBJECT_PREFIX_DEVICE + device.deviceID
-            val pause = runConditionMonitor.pauseFor(key, device.paused, applying = true) ?: continue
-            if (device.paused != pause) {
-                xml.setDevicePause(device.deviceID, pause)
-                changed = true
-            }
-        }
-        if (changed) check(xml.saveChanges())
-        return xml
-    }
-
     /**
      * Prepares to launch the syncthing binary.
      */
     fun launchStartupTask(srCommand: SyncthingRunnable.Command) {
+        if (JobUtils.runtime(this).getBoolean(JobUtils.EXIT, false)) return
         if (current !== this || coreBusy || currentState == State.ERROR || maintenanceInProgress ||
             !configBackupManager.safeToResume) return
         if (srCommand == SyncthingRunnable.Command.main && !lastDeterminedShouldRun) return
@@ -675,7 +699,8 @@ class SyncthingService : Service() {
                     if (RootAccess.appStorageOwnedByRoot(this@SyncthingService)) {
                         check(RootAccess.handBackStorage(this@SyncthingService))
                     }
-                    if (monitor != null) applyDiskConditions(monitor) else ConfigXml(this@SyncthingService).also { it.loadConfig() }
+                    if (monitor != null) ConditionalPauses.applyDisk(this@SyncthingService, monitor)
+                    else ConfigXml(this@SyncthingService).also { it.loadConfig() }
                 }
             } catch (cancel: CancellationException) {
                 throw cancel
@@ -765,7 +790,8 @@ class SyncthingService : Service() {
                 return@launch
             }
             portBusyRetryCount = 0
-            if (runnable.plannedShutdown || current !== this@SyncthingService) return@launch
+            if (runnable.plannedShutdown || current !== this@SyncthingService ||
+                JobUtils.runtime(this@SyncthingService).getBoolean(JobUtils.EXIT, false)) return@launch
             startBinary(runnable, config)
         }
     }
@@ -986,7 +1012,9 @@ class SyncthingService : Service() {
     }
 
     internal fun resumeSafBridgesAfterConfigImport(wasStarted: Boolean) {
-        (application as SyncthingApp).safBridge.resumeAfterConfigImport(wasStarted)
+        val app = application as SyncthingApp
+        app.safBridge.setSmartSleeping(SmartPreferences.read(app.preferences).enabled)
+        app.safBridge.resumeAfterConfigImport(wasStarted)
     }
 
     /**

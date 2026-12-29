@@ -4,12 +4,16 @@ import android.app.job.JobInfo
 import android.app.job.JobParameters
 import android.app.job.JobScheduler
 import android.content.ComponentName
+import android.content.ContextWrapper
 import android.content.Intent
 import android.os.PersistableBundle
 import android.os.SystemClock
+import android.os.UserManager
+import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
 import com.nutomic.syncthingandroid.SyncthingApp
 import com.nutomic.syncthingandroid.receiver.BootReceiver
+import com.nutomic.syncthingandroid.receiver.AppConfigReceiver
 import com.nutomic.syncthingandroid.util.JobUtils
 import java.time.Duration
 import org.junit.After
@@ -81,6 +85,242 @@ class SmartJobsTest {
     private fun force(state: Int) {
         prefs.edit().putInt(Constants.PREF_BTNSTATE_FORCE_START_STOP, state).commit()
         monitor?.updateShouldRunDecision()
+    }
+
+    @Test
+    fun disabledAutostartAndLockedUserDoNotReadmitAnExitedService() {
+        val user = shadowOf(app.getSystemService(UserManager::class.java)!!)
+        for (smart in listOf(false, true)) {
+            Settings.Global.putInt(app.contentResolver, Settings.Global.BOOT_COUNT, 13)
+            prefs.edit().putBoolean(SmartPreferences.ENABLED, smart)
+                .putBoolean(Constants.PREF_START_SERVICE_ON_BOOT, false)
+                .putInt(Constants.PREF_BTNSTATE_FORCE_START_STOP, Constants.BTNSTATE_FORCE_STOP).commit()
+            JobUtils.changeMode(app, smart)
+            JobUtils.exit(app)
+            runtime.edit().putLong("checked", 1234L).putLong("retry", 9000L)
+                .putString("starts", "11,20").putBoolean("pending", true).commit()
+            Settings.Global.putInt(app.contentResolver, Settings.Global.BOOT_COUNT, 14)
+            user.setUserUnlocked(false)
+            BootReceiver().onReceive(app, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
+            assertTrue(runtime.getBoolean(JobUtils.EXIT, false))
+            user.setUserUnlocked(true)
+            BootReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
+            BootReceiver().onReceive(app, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
+            assertNull(shadowOf(app).nextStartedService)
+            assertFalse(runtime.contains(JobUtils.EXIT))
+            assertFalse(runtime.contains("checked"))
+            assertFalse(runtime.contains("retry"))
+            assertFalse(runtime.contains("starts"))
+            assertTrue(runtime.getBoolean("pending", false))
+            JobUtils.opened(app)
+            assertEquals(Constants.BTNSTATE_FORCE_STOP, prefs.getInt(Constants.PREF_BTNSTATE_FORCE_START_STOP, 0))
+        }
+    }
+
+    @Test
+    fun unavailableBootCountNeedsPositiveEvidenceAndDeniedBootStartCanRecover() {
+        Settings.Global.putInt(app.contentResolver, Settings.Global.BOOT_COUNT, -1)
+        prefs.edit().putBoolean(Constants.PREF_START_SERVICE_ON_BOOT, true).commit()
+        JobUtils.exit(app)
+        val receiver = BootReceiver()
+        receiver.onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
+        assertTrue(runtime.getBoolean(JobUtils.EXIT, false))
+        assertNull(shadowOf(app).nextStartedService)
+        runtime.edit().putLong("observedElapsed", SystemClock.elapsedRealtime() + 90_000).commit()
+        var attempts = 0
+        val denied = object : ContextWrapper(app) {
+            override fun startForegroundService(service: Intent): ComponentName {
+                attempts++
+                throw IllegalStateException("Background start denied")
+            }
+        }
+        receiver.onReceive(denied, Intent(Intent.ACTION_BOOT_COMPLETED))
+        assertFalse(runtime.getBoolean(JobUtils.EXIT, false))
+        assertFalse(runtime.getBoolean(JobUtils.BOOT_HANDLED, false))
+        assertEquals(1, attempts)
+        receiver.onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
+        assertEquals(SyncthingService::class.java.name, shadowOf(app).nextStartedService?.component?.className)
+        receiver.onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
+        assertNull(shadowOf(app).nextStartedService)
+    }
+
+    @Test
+    fun processRecreationAndLateCallbacksRemainBlockedUntilTheUserReopens() {
+        for (smart in listOf(false, true)) {
+            prefs.edit().putBoolean(SmartPreferences.ENABLED, smart)
+                .putBoolean(Constants.PREF_RUN_ON_TIME_SCHEDULE, true)
+                .putBoolean(Constants.PREF_BROADCAST_SERVICE_CONTROL, true).commit()
+            JobUtils.changeMode(app, smart)
+            JobUtils.exit(app)
+            val closed = observe()
+            closed.jobFired()
+            AppConfigReceiver().onReceive(app, Intent(app.packageName + ".action.START"))
+            closed.updateShouldRunDecision()
+            assertNull(closed.smart)
+            assertTrue(jobs.allPendingJobs.isEmpty())
+            assertTrue(decisions.isEmpty())
+            assertTrue(runtime.getBoolean(JobUtils.EXIT, false))
+            assertNull(shadowOf(app).nextStartedService)
+            closed.shutdown()
+            JobUtils.opened(app)
+            closed.jobFired()
+            assertTrue(decisions.isEmpty())
+            val reopened = observe()
+            assertEquals(listOf(true), decisions)
+            force(Constants.BTNSTATE_FORCE_STOP)
+            assertEquals(listOf(true, false), decisions)
+            JobUtils.exit(app)
+            JobUtils.opened(app)
+            reopened.updateShouldRunDecision()
+            assertEquals(listOf(true, false), decisions)
+            reopened.shutdown()
+            decisions.clear()
+        }
+    }
+
+    @Test
+    fun rejectedColdHandoffKeepsExactlyOneRequestAndInvalidatesDelivery() {
+        for (smart in listOf(false, true)) {
+            prefs.edit().putBoolean(SmartPreferences.ENABLED, smart)
+                .putBoolean(Constants.PREF_RUN_ON_TIME_SCHEDULE, true).commit()
+            JobUtils.changeMode(app, smart)
+            if (smart) JobUtils.scheduleSmart(app, SystemClock.elapsedRealtime())
+            else JobUtils.scheduleSyncTriggerServiceJob(app, 0, true)
+            val job = current(if (smart) JobUtils.SMART else JobUtils.WINDOW)
+            var starts = 0
+            repeat(3) {
+                assertFalse(trigger.handoff(job) {
+                    starts++
+                    if (smart) throw SecurityException("Denied") else throw IllegalStateException("Denied")
+                })
+            }
+            assertEquals(1, starts)
+            assertTrue(runtime.getBoolean(if (smart) "pending" else "window", false))
+            assertFalse(JobUtils.current(app, job))
+            assertFalse(trigger.onStopJob(job))
+            assertNull(shadowOf(app).nextStartedService)
+            if (!smart) {
+                val observer = observe()
+                assertFalse(runtime.contains("window"))
+                assertEquals(0, jobs.allPendingJobs.single().extras.getInt(RunConditionEvents.EXTRA_BEGIN_ACTIVE_TIME_WINDOW))
+                observer.shutdown()
+            }
+        }
+    }
+
+    @Test
+    fun shortenSleepLengthenRunRecreateAndFollowPreservePhaseAnchor() {
+        val start = SystemClock.elapsedRealtime()
+        prefs.edit().putBoolean(Constants.PREF_RUN_ON_TIME_SCHEDULE, true)
+            .putString(Constants.PREF_SYNC_DURATION_MINUTES, "10")
+            .putLong(Constants.PREF_LAST_RUN_TIME, start).commit()
+        val first = observe()
+        ShadowSystemClock.advanceBy(Duration.ofMinutes(21))
+        prefs.edit().putString(Constants.PREF_SLEEP_INTERVAL_MINUTES, "20").commit()
+        val activeSince = SystemClock.elapsedRealtime()
+        assertEquals(activeSince + 10 * 60000L, jobs.allPendingJobs.single().extras.getLong(JobUtils.DUE))
+        force(Constants.BTNSTATE_FORCE_START)
+        ShadowSystemClock.advanceBy(Duration.ofMinutes(3))
+        force(Constants.BTNSTATE_FORCE_STOP)
+        prefs.edit().putString(Constants.PREF_SYNC_DURATION_MINUTES, "30").commit()
+        val expected = activeSince + 30 * 60000L
+        assertEquals(expected, jobs.allPendingJobs.single().extras.getLong(JobUtils.DUE))
+        val stale = current(JobUtils.WINDOW)
+        first.shutdown()
+        val second = observe()
+        assertEquals(expected, jobs.allPendingJobs.single().extras.getLong(JobUtils.DUE))
+        assertFalse(JobUtils.current(app, stale))
+        force(Constants.BTNSTATE_NO_FORCE_START_STOP)
+        assertEquals(expected, jobs.allPendingJobs.single().extras.getLong(JobUtils.DUE))
+        ShadowSystemClock.advanceBy(Duration.ofHours(12))
+        second.updateShouldRunDecision()
+        val awakened = jobs.allPendingJobs.single()
+        assertEquals(1, awakened.extras.getInt(RunConditionEvents.EXTRA_BEGIN_ACTIVE_TIME_WINDOW))
+        assertEquals(SystemClock.elapsedRealtime() + 20 * 60000L, awakened.extras.getLong(JobUtils.DUE))
+    }
+
+    @Test
+    fun successfulImportAndRepeatedModeTogglesOnlyArmTheNewInterval() {
+        prefs.edit().putBoolean(Constants.PREF_RUN_ON_TIME_SCHEDULE, true)
+            .putLong(Constants.PREF_LAST_RUN_TIME, SystemClock.elapsedRealtime()).commit()
+        val observer = observe()
+        repeat(3) {
+            val obsolete = current(JobUtils.WINDOW)
+            ShadowSystemClock.advanceBy(Duration.ofMinutes(61))
+            prefs.edit().putBoolean(SmartPreferences.ENABLED, true).commit()
+            assertNull(jobs.getPendingJob(JobUtils.WINDOW))
+            prefs.edit().putBoolean(SmartPreferences.ENABLED, false).commit()
+            JobUtils.deferOnce(app)
+            runtime.edit().putBoolean("window", true).commit()
+            observer.imported()
+            assertFalse(runtime.contains(JobUtils.ONCE))
+            assertFalse(runtime.contains("window"))
+            assertFalse(trigger.onStartJob(obsolete))
+            assertNull(shadowOf(app).nextStartedService)
+            val next = jobs.allPendingJobs.single()
+            assertEquals(1, next.extras.getInt(RunConditionEvents.EXTRA_BEGIN_ACTIVE_TIME_WINDOW))
+            assertEquals(SystemClock.elapsedRealtime() + 60 * 60000L, next.extras.getLong(JobUtils.DUE))
+        }
+        assertNull(observer.smart)
+    }
+
+    @Test
+    fun exitExpiresOnlyOnARealNewBootWithAutostart() {
+        for (smart in listOf(false, true)) {
+            prefs.edit().putBoolean(SmartPreferences.ENABLED, smart)
+                .putBoolean(Constants.PREF_START_SERVICE_ON_BOOT, true).commit()
+            JobUtils.changeMode(app, smart)
+            Settings.Global.putInt(app.contentResolver, Settings.Global.BOOT_COUNT, 5)
+            JobUtils.exit(app)
+            val receiver = BootReceiver()
+            receiver.onReceive(app, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
+            receiver.onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
+            assertNull(shadowOf(app).nextStartedService)
+            Settings.Global.putInt(app.contentResolver, Settings.Global.BOOT_COUNT, 6)
+            receiver.onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
+            assertEquals(SyncthingService::class.java.name,
+                shadowOf(app).nextStartedService?.component?.className)
+            assertFalse(runtime.getBoolean(JobUtils.EXIT, false))
+            receiver.onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
+            assertNull(shadowOf(app).nextStartedService)
+        }
+    }
+
+    @Test
+    fun lengthenSleepReplacesTheJobFromOriginalWindowStartAndRejectsLateOldJob() {
+        val start = SystemClock.elapsedRealtime()
+        prefs.edit().putBoolean(Constants.PREF_RUN_ON_TIME_SCHEDULE, true)
+            .putLong(Constants.PREF_LAST_RUN_TIME, start).commit()
+        val observer = observe()
+        val old = current(JobUtils.WINDOW)
+        ShadowSystemClock.advanceBy(Duration.ofMinutes(20))
+        prefs.edit().putString(Constants.PREF_SLEEP_INTERVAL_MINUTES, "180").commit()
+        observer.updateShouldRunDecision()
+        assertEquals(start + 180 * 60000L, jobs.allPendingJobs.single().extras.getLong(JobUtils.DUE))
+        assertFalse(JobUtils.current(app, old))
+        ShadowSystemClock.advanceBy(Duration.ofMinutes(40))
+        assertFalse(trigger.onStartJob(old))
+        assertNull(shadowOf(app).nextStartedService)
+        assertFalse(runtime.contains("window"))
+    }
+
+    @Test
+    fun shorteningActiveWindowPastExpirySchedulesOneSleepFromNow() {
+        prefs.edit().putBoolean(Constants.PREF_RUN_ON_TIME_SCHEDULE, true)
+            .putString(Constants.PREF_SYNC_DURATION_MINUTES, "90")
+            .putLong(Constants.PREF_LAST_RUN_TIME, SystemClock.elapsedRealtime()).commit()
+        val observer = observe()
+        ShadowSystemClock.advanceBy(Duration.ofMinutes(60))
+        observer.updateShouldRunDecision()
+        val old = current(JobUtils.WINDOW)
+        ShadowSystemClock.advanceBy(Duration.ofMinutes(20))
+        prefs.edit().putString(Constants.PREF_SYNC_DURATION_MINUTES, "5").commit()
+        observer.updateShouldRunDecision()
+        observer.updateShouldRunDecision()
+        val job = jobs.allPendingJobs.single()
+        assertEquals(1, job.extras.getInt(RunConditionEvents.EXTRA_BEGIN_ACTIVE_TIME_WINDOW))
+        assertEquals(SystemClock.elapsedRealtime() + 60 * 60000L, job.extras.getLong(JobUtils.DUE))
+        assertFalse(JobUtils.current(app, old))
     }
 
     @Test

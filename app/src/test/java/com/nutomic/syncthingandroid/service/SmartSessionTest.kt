@@ -1,6 +1,17 @@
 package com.nutomic.syncthingandroid.service
 
 import android.Manifest
+import com.nutomic.syncthingandroid.model.Config as ApiConfig
+import com.nutomic.syncthingandroid.model.Device
+import com.nutomic.syncthingandroid.model.Folder
+import com.nutomic.syncthingandroid.model.Event
+import com.nutomic.syncthingandroid.util.json
+import kotlinx.serialization.json.jsonObject
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicBoolean
 import android.app.job.JobScheduler
 import android.content.Intent
 import android.net.ConnectivityManager
@@ -96,6 +107,9 @@ class SmartSessionTest {
         }
         error("no handoff, decisions=$decisions observations=$samples reason=${monitor.getRunDecisionExplanation()}")
     }
+
+    private fun confirming() =
+        ReflectionHelpers.getField<SmartPolicy>(monitor.smart!!, "policy").confirming
 
     private fun ready(): RestApi {
         val api = mock<RestApi>()
@@ -195,4 +209,109 @@ class SmartSessionTest {
         assertFalse(monitor.smart!!.once)
         assertEquals(0, prefs.getInt(Constants.PREF_BTNSTATE_FORCE_START_STOP, 0))
     }
+
+    @Test fun firstHandshakeRechecksOfflineCandidateWithinFiveSeconds() {
+        main.idleFor(Duration.ofSeconds(8))
+        awaitIo { decisions == listOf(true) }
+        val api = ready()
+        var connected = false
+        runBlocking {
+            whenever(api.smartProbe()).thenAnswer {
+                samples++
+                SmartEvidence(if (connected) SmartEvidence.State.COMPLETE else SmartEvidence.State.OFFLINE)
+            }
+        }
+        awaitIo { monitor.smart!!.phase == SmartPolicy.Phase.VERIFY }
+        val before = samples
+        main.idleFor(Duration.ofSeconds(3))
+        connected = true
+        org.mockito.kotlin.argumentCaptor<(String?) -> Unit>().apply {
+            org.mockito.kotlin.verify(api).onSmartActivity = capture()
+            firstValue.invoke("ClusterConfigReceived")
+        }
+        main.idleFor(Duration.ofSeconds(5))
+        awaitIo { confirming() }
+        assertEquals(before + 1, samples)
+        main.idleFor(Duration.ofSeconds(54))
+        assertEquals(listOf(true), decisions)
+        main.idleFor(Duration.ofSeconds(6))
+        awaitIo { decisions == listOf(true, false) }
+        assertEquals(before + 2, samples)
+    }
+
+
+    @Test fun clusterEventThroughRealPollerAndRestReleasesOneCoreAndNotifiesOnlyHealthyShare() {
+        val server = MockWebServer()
+        val connected = AtomicBoolean()
+        val probes = AtomicInteger()
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val body = when (request.requestUrl!!.encodedPath) {
+                    "/rest/system/connections" -> {
+                        probes.incrementAndGet()
+                        if (connected.get()) """{"connections":{"peer":{"connected":true,"paused":false,"startedAt":"2026-01-01T00:00:01Z"}}}"""
+                        else """{"connections":{}}"""
+                    }
+                    "/rest/db/status" -> """{"state":"idle","error":"","errors":0,"sequence":4,
+                        "remoteSequence":{"peer":2},"needTotalItems":0,"needDeletes":0,"needBytes":0,"localFiles":304}"""
+                    "/rest/stats/folder" -> """{"a":{"lastScan":"2026-01-01T00:00:01Z"},"b":{"lastScan":"2026-01-01T00:00:01Z"}}"""
+                    "/rest/db/completion" -> """{"remoteState":"valid","sequence":2,"needItems":0,"needDeletes":0,"needBytes":0}"""
+                    else -> "{}"
+                }
+                return MockResponse().setBody(body)
+            }
+        }
+        server.start()
+        try {
+            main.idleFor(Duration.ofSeconds(8))
+            awaitIo { decisions == listOf(true) }
+            val api = RestApi(service, server.url("/").toUrl(), "fixture", {}, {})
+            val poller = EventPoller(app, api)
+            val peer = Device(deviceID = "peer")
+            val laptop = Device(deviceID = "laptop")
+            val a = Folder(id = "a", path = "/fixture").apply { addDevice(peer) }
+            val b = Folder(id = "b", path = "/other").apply { addDevice(laptop) }
+            ReflectionHelpers.setField(api, "config", ApiConfig(folders = mutableListOf(a, b), devices = mutableListOf(peer, laptop)))
+            ReflectionHelpers.setField(api, "localDeviceId", "local")
+            ReflectionHelpers.setField(api, "coreStartedAt", "2026-01-01T00:00:00Z")
+            ReflectionHelpers.setField(service, "api", api)
+            state(SyncthingService.State.ACTIVE)
+            val scripts = mutableListOf<String>()
+            api.completionScript = { path, args -> scripts.add(path + args.single()) }
+            prefs.edit().putBoolean(Constants.DYN_PREF_OBJECT_FOLDER_RUN_SCRIPT("a"), true)
+                .putBoolean(Constants.DYN_PREF_OBJECT_FOLDER_RUN_SCRIPT("b"), true).apply()
+            val started = android.os.SystemClock.elapsedRealtime()
+            monitor.smart!!.ready(api)
+            awaitIo { probes.get() == 1 && monitor.smart!!.phase == SmartPolicy.Phase.VERIFY }
+            fun event(name: String, payload: String) {
+                val data = json.parseToJsonElement(payload).jsonObject
+                poller.onEvent(Event(type = name, data = data), data)
+            }
+            main.idleFor(Duration.ofSeconds(3))
+            connected.set(true)
+            repeat(50) { event("ClusterConfigReceived", """{"device":"peer"}""") }
+            event("RemoteIndexUpdated", """{"folder":"a","device":"peer","items":1,"sequence":2}""")
+            event("RemoteIndexUpdated", """{"folder":"b","device":"laptop","items":1,"sequence":1}""")
+            main.idleFor(Duration.ofSeconds(2))
+            awaitIo { probes.get() == 2 && confirming() }
+            val elapsed = android.os.SystemClock.elapsedRealtime() - started
+            assertTrue(elapsed in 3000L..8000L)
+            main.idleFor(Duration.ofSeconds(58))
+            assertEquals(listOf(true), decisions)
+            assertTrue(scripts.isEmpty())
+            main.idleFor(Duration.ofSeconds(2))
+            awaitIo { decisions == listOf(true, false) }
+            assertTrue(android.os.SystemClock.elapsedRealtime() - started in 63_000L..68_500L)
+            assertEquals(3, probes.get())
+            assertEquals(listOf("/fixture/.stfoldersync_complete"), scripts)
+            val sent = shadowOf(app).broadcastIntents.filter { it.action == ".ACTION_NOTIFY_FOLDER_SYNC_COMPLETE" }
+            assertEquals(listOf("a"), sent.map { it.getStringExtra("folderId") })
+            assertTrue(JobUtils.runtime(app).getBoolean("pending", false))
+            assertTrue(JobUtils.runtime(app).getBoolean("partial", false))
+            assertEquals(1, app.getSystemService(JobScheduler::class.java)!!.allPendingJobs.size)
+        } finally {
+            server.shutdown()
+        }
+    }
+
 }

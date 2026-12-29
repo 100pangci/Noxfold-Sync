@@ -1082,4 +1082,6 @@
     <string name="smart_no_folders">Tidak ada folder bersama yang tersedia</string>
     <string name="smart_sleeping">Mesin sinkronisasi tidur</string>
     <string name="smart_running">Memeriksa perubahan dan menyinkronkan</string>
+    <string name="saf_import_unsafe">Impor dijeda. Pulihkan izin akses ke folder SAF asli dan tunggu hingga semua perubahan yang tertunda selesai ditulis, lalu coba lagi.</string>
+    <string name="saf_remap_unsafe">Folder ini memiliki perubahan yang tertunda. Izinkan kembali akses ke folder asli dan tunggu hingga semua perubahan selesai ditulis.</string>
 </resources>

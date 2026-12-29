@@ -34,6 +34,7 @@ internal fun requestSyncOnce(context: Context) {
         Constants.BTNSTATE_NO_FORCE_START_STOP,
     )
     val message = when {
+        JobUtils.runtime(context).getBoolean(JobUtils.EXIT, false) -> R.string.smart_blocked
         force == Constants.BTNSTATE_FORCE_STOP -> R.string.qs_forced_to_stop
         !PermissionUtil.haveStoragePermission(context) -> R.string.grant_storage_permission
         else -> {

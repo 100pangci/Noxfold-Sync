@@ -1077,4 +1077,6 @@
     <string name="smart_no_folders">Nincs elérhető megosztott mappa</string>
     <string name="smart_sleeping">A szinkronizáló motor alszik</string>
     <string name="smart_running">Változások keresése és szinkronizálás</string>
+    <string name="saf_import_unsafe">Az importálás szünetel. Állítsa vissza az eredeti SAF-mappa hozzáférési engedélyét, és várja meg a függőben lévő módosítások mentését. Ezután próbálja újra.</string>
+    <string name="saf_remap_unsafe">Ebben a mappában függőben lévő módosítások vannak. Engedélyezze újra a hozzáférést az eredeti mappához, és várja meg a mentés befejezését.</string>
 </resources>

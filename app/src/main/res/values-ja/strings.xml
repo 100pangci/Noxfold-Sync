@@ -1079,4 +1079,6 @@
     <string name="smart_no_folders">同期できる共有フォルダーがありません</string>
     <string name="smart_sleeping">同期エンジンは休止中です</string>
     <string name="smart_running">変更を確認して同期中</string>
+    <string name="saf_import_unsafe">インポートを一時停止しました。元の SAF フォルダーへのアクセスを再度許可し、保留中の変更の書き込みが完了してから、もう一度お試しください。</string>
+    <string name="saf_remap_unsafe">このフォルダーには保留中の変更があります。元のフォルダーへのアクセスを再度許可し、書き込みが完了するまでお待ちください。</string>
 </resources>

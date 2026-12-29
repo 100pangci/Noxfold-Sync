@@ -26,6 +26,8 @@ data class SmartEvidence(
     val revision: Long = 0,
     val progress: Long = 0,
     val files: Long = 0,
+    val unresolved: Set<String> = emptySet(),
+    val completeFolders: Set<String> = emptySet(),
 ) {
     enum class State { EMPTY, ACTIVE, WAITING, OFFLINE, PARTIAL, COMPLETE, FAILED }
 }
@@ -112,6 +114,9 @@ private data class Sample(
     val state: SmartEvidence.State,
     val files: Long,
     val indexes: Map<Share, Index>,
+    val unresolved: Set<String> = emptySet(),
+    val completeFolders: Set<String> = emptySet(),
+    val verifiedScans: Set<String> = emptySet(),
 )
 
 /**
@@ -124,7 +129,10 @@ internal class SmartProbe {
     private var scope: Map<String, SmartTarget>? = null
     private var previous: Sample? = null
     private val scanned = mutableSetOf<String>()
-    private val scanFailures = mutableSetOf<String>()
+    private data class FailedScan(val ticket: Long, val covered: Boolean)
+    private val scanFailures = mutableMapOf<String, MutableMap<String, FailedScan>>()
+    private var lastTicket = 0L
+    private val links = mutableMapOf<String, String>()
     private var scans = 0
     private val counters = mutableMapOf<Pair<Share, String>, Long>()
     private val received = mutableMapOf<String, String>()
@@ -143,6 +151,8 @@ internal class SmartProbe {
             scanned.removeAll { scope?.get(it) != updated?.get(it) }
             received.entries.removeAll { scope?.get(it.key) != updated?.get(it.key) }
             counters.clear()
+            links.clear()
+            scanFailures.keys.removeAll { scope?.get(it) != updated?.get(it) }
             previous = null
             revision++
         }
@@ -151,15 +161,34 @@ internal class SmartProbe {
     }
 
     @Synchronized
-    fun scanStarted() {
+    fun scanStarted(): Long {
         scans++
         revision++
+        return ++lastTicket
     }
 
     @Synchronized
-    fun scanFinished(folder: String, ok: Boolean) {
+    fun scanFinished(folder: String, ok: Boolean, sub: String? = null, ticket: Long = lastTicket) {
         scans--
-        if (ok) scanned.add(folder) else scanFailures.add(folder)
+        val key = sub.orEmpty()
+        if (!ok) {
+            val failures = scanFailures.getOrPut(folder) { mutableMapOf() }
+            if (failures.size >= 16 || key.isEmpty() || "" in failures) {
+                // A large or ambiguous set must be repaired by a whole-folder scan.
+                val newest = maxOf(ticket, failures.values.maxOfOrNull { it.ticket } ?: ticket)
+                failures.clear()
+                failures[""] = FailedScan(newest, false)
+            } else if ((failures[key]?.ticket ?: -1) <= ticket) {
+                failures[key] = FailedScan(ticket, false)
+            }
+        } else {
+            // v2.2.0 returns from ScanFolderSubdirs synchronously. Still require
+            // a subsequent clean idle status, and independent initial-scan proof.
+            scanFailures[folder]?.replaceAll { path, old ->
+                if (old.ticket < ticket && (key.isEmpty() || path == key || path.startsWith("$key/")))
+                    FailedScan(ticket, true) else old
+            }
+        }
         revision++
     }
 
@@ -193,6 +222,9 @@ internal class SmartProbe {
             "DevicePaused", "DeviceResumed" -> {
                 val peer = device ?: text("id") ?: return false
                 if (targets.values.none { peer in it.devices }) return false
+                val prior = links[peer]
+                if (prior == type || type == "DeviceConnected" && prior == "ClusterConfigReceived") return false
+                links[peer] = type
             }
             "FolderPaused", "FolderResumed" -> {
                 val id = text("id") ?: return false
@@ -220,7 +252,10 @@ internal class SmartProbe {
                         if (text("from") == "scanning" && text("to") == "idle") scanned.add(folder)
                     }
                     "LocalIndexUpdated", "RemoteIndexUpdated" -> {
-                        if (!changed(share, number("sequence"))) return false
+                        val value = number("sequence") ?: return false
+                        if (device != null && device !in target.devices) return false
+                        // Ignore a late or duplicate update after a newer delta was observed.
+                        if (value <= (counters[share to type] ?: -1L) || !changed(share, value)) return false
                         if (device != null && (number("items") ?: 0L) > 0) received[folder] = device
                     }
                     "FolderScanProgress" -> if (!changed(share, number("current"))) return false
@@ -241,9 +276,10 @@ internal class SmartProbe {
     }
 
     @Synchronized
-    fun takeCompletions(evidence: SmartEvidence): Map<String, String> {
+    fun takeCompletions(evidence: SmartEvidence, eligible: (String) -> Boolean = { true }): Map<String, String> {
         if (evidence !== confirmed || evidence.revision != revision) return emptyMap()
-        return received.toMap().also { received.clear() }
+        return received.filterKeys { it in evidence.completeFolders && eligible(it) }
+            .also { received.keys.removeAll(it.keys) }
     }
 
     suspend fun read(
@@ -269,7 +305,10 @@ internal class SmartProbe {
             if (start != revision || scans > 0) {
                 return@withLock SmartEvidence(SmartEvidence.State.ACTIVE, revision, progress)
             }
-            val current = sample ?: Sample(SmartEvidence.State.FAILED, 0L, emptyMap())
+            sample?.verifiedScans?.forEach { scanFailures.remove(it) }
+            // The transient repair acknowledgement is not a new index or a new connection.
+            val current = sample?.copy(verifiedScans = emptySet())
+                ?: Sample(SmartEvidence.State.FAILED, 0L, emptyMap())
             val old = previous
             if (old != current) {
                 revision++
@@ -278,8 +317,9 @@ internal class SmartProbe {
                     }) progress++
                 previous = current
             }
-            val result = SmartEvidence(current.state, revision, progress, current.files)
-            confirmed = result.takeIf { it.state == SmartEvidence.State.COMPLETE }
+            val result = SmartEvidence(current.state, revision, progress, current.files,
+                current.unresolved, current.completeFolders)
+            confirmed = result.takeIf { it.completeFolders.isNotEmpty() }
             result
         }
     }
@@ -300,76 +340,88 @@ internal class SmartProbe {
         var failed = false
         var done = false
         var stats: Map<String, ScanStats>? = null
+        val complete = mutableSetOf<String>()
+        val unresolved = linkedSetOf<String>()
+        val recovered = mutableSetOf<String>()
         for ((folder, target) in targets) {
+            // Keep the failure domain tied to the configured sharing relationship.
+            // These opaque runtime keys are never included in preferences exports or logs.
+            fun missing(device: String) {
+                if (unresolved.size < SmartPolicy.MAX_TARGETS) unresolved.add("${folder.length}:$folder$device")
+            }
             val param = mapOf("folder" to folder)
             val status = readMember<Status> { get(ApiClient.URI_DB_STATUS, param) }
-            if (status == null) {
-                failed = true
-                continue
-            }
-            count += status.localFiles
-            val local = Need(status.needTotalItems, status.needDeletes, status.needBytes)
-            indexes[Share(folder)] = Index(status.sequence, local)
-            if (status.state in BUSY) {
-                busy = true
-                continue
-            }
-            if (status.state != "idle" || status.error.isNotBlank() || status.errors > 0 ||
-                synchronized(this) { folder in scanFailures }) {
-                failed = true
-                continue
-            }
-            // An initial "starting -> idle" precedes the first scan. On an event-buffer
-            // overrun, validate lastScan against this core's start time (second precision).
-            if (synchronized(this) { folder !in scanned }) {
-                if (stats == null) stats = json.decodeFromString<Map<String, ScanStats>>(
-                    get("/rest/stats/folder", emptyMap())
-                )
-                val last = stats[folder]?.lastScan
-                if (last == null || startedAt == null ||
-                    OffsetDateTime.parse(last).toEpochSecond() < OffsetDateTime.parse(startedAt).toEpochSecond()) {
-                    failed = true
-                    continue
-                }
-            }
             val receives = target.type != Constants.FOLDER_TYPE_SEND_ONLY
             val sends = when (target.type) {
                 Constants.FOLDER_TYPE_SEND_ONLY, Constants.FOLDER_TYPE_SEND_RECEIVE -> true
                 Constants.FOLDER_TYPE_RECEIVE_ONLY, Constants.FOLDER_TYPE_RECEIVE_ENCRYPTED -> false
                 else -> throw IllegalArgumentException("Unknown folder direction")
             }
+            var healthy = false
+            var receiving = false
+            if (status != null) {
+                count += status.localFiles
+                val local = Need(status.needTotalItems, status.needDeletes, status.needBytes)
+                indexes[Share(folder)] = Index(status.sequence, local)
+                if (status.state in BUSY) {
+                    busy = true
+                    continue
+                }
+                receiving = receives && !local.empty
+                healthy = status.state == "idle" && status.error.isBlank() && status.errors == 0L
+                if (healthy && synchronized(this) { folder !in scanned }) {
+                    if (stats == null) stats = readMember<Map<String, ScanStats>> {
+                        get("/rest/stats/folder", emptyMap())
+                    }
+                    val last = stats?.get(folder)?.lastScan
+                    healthy = last != null && startedAt != null && runCatching {
+                        OffsetDateTime.parse(last).toEpochSecond() >= OffsetDateTime.parse(startedAt).toEpochSecond()
+                    }.getOrDefault(false)
+                }
+                if (healthy) {
+                    val repaired = synchronized(this) { scanFailures[folder]?.values?.all { it.covered } }
+                    if (repaired == true) recovered.add(folder)
+                    if (repaired == false) healthy = false
+                }
+            }
+            var all = healthy
+            if (!healthy) failed = true
+            // An error in one local file must not mask a remote pull still advancing.
             for (device in target.devices) {
                 val link = connected[device]
                 if (link == null) {
                     offline = true
+                    all = false
+                    missing(device)
                     continue
                 }
-                // v2.2.0 sets "valid" only on ClusterConfig for this connection and
-                // removes it at disconnect. A reused delta index need not emit any
-                // RemoteIndexUpdated event. Check both views of the peer's sequence.
                 val peer = readMember<Completion> {
                     get(ApiClient.URI_DB_COMPLETION, param + ("device" to device))
                 }
-                if (peer == null) {
-                    failed = true
+                if (peer == null || peer.remoteState != "valid") {
+                    if (peer == null) failed = true else offline = true
+                    all = false
+                    missing(device)
                     continue
                 }
-                if (peer.remoteState != "valid") {
-                    offline = true
-                    continue
-                }
-                // The aggregate may contain a zero timestamp from a starting secondary.
                 val connection = link.primary?.startedAt ?: link.startedAt
-                if (connection.isBlank() || connection.startsWith("0001-") || peer.sequence < 0 ||
-                    status.remoteSequence[device] != peer.sequence) {
-                    waiting = true
-                    continue
-                }
                 val remote = Need(peer.needItems, peer.needDeletes, peer.needBytes)
                 indexes[Share(folder, device)] = Index(peer.sequence, remote, connection)
-                if ((receives && !local.empty) || (sends && !remote.empty)) waiting = true
-                else done = true
+                // remoteState comes from this connection's ClusterConfig. Both REST
+                // sequences are local views: equality is only a consistency check.
+                // A newer event is a lower bound even if both cached views agree.
+                val seen = synchronized(this) {
+                    counters[Share(folder, device) to "RemoteIndexUpdated"] ?: 0L
+                }
+                if (connection.isBlank() || connection.startsWith("0001-") || peer.sequence < seen ||
+                    status != null && status.remoteSequence[device] != peer.sequence ||
+                    receiving || sends && !remote.empty) {
+                    waiting = true
+                    all = false
+                    missing(device)
+                } else if (healthy) done = true else missing(device)
             }
+            if (all) complete.add(folder)
         }
         val state = when {
             busy -> SmartEvidence.State.ACTIVE
@@ -380,7 +432,7 @@ internal class SmartProbe {
             done -> SmartEvidence.State.COMPLETE
             else -> SmartEvidence.State.FAILED
         }
-        return Sample(state, count, indexes)
+        return Sample(state, count, indexes, unresolved, complete, recovered)
     }
 
     // A stopped or broken folder can return an error while another is still transferring.

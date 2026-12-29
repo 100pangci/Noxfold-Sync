@@ -1077,4 +1077,6 @@
     <string name="smart_no_folders">No hay carpetas compartidas disponibles</string>
     <string name="smart_sleeping">Motor de sincronización en reposo</string>
     <string name="smart_running">Buscando cambios y sincronizando</string>
+    <string name="saf_import_unsafe">Importación en pausa. Restablece el acceso a la carpeta SAF original y espera a que se guarden los cambios pendientes. Luego, vuelve a intentarlo.</string>
+    <string name="saf_remap_unsafe">Esta carpeta tiene cambios pendientes. Vuelve a dar acceso a la carpeta original y espera a que se guarden los cambios.</string>
 </resources>

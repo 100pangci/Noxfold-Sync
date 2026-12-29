@@ -15,16 +15,28 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** A null subpath requests the containing folder. Syncthing owns ignore matching. */
-internal class ScanRanges {
-    private val entries = linkedMapOf<String, MutableSet<String>>()
+internal class ScanRanges(
+    private val wall: () -> Long = System::currentTimeMillis,
+    private val elapsed: () -> Long = android.os.SystemClock::elapsedRealtime,
+) {
+    private data class Hint(val wall: Long, val elapsed: Long)
+    private val entries = linkedMapOf<String, MutableMap<String, Hint>>()
     val isNotEmpty get() = entries.isNotEmpty()
 
-    // A new local index entry covers only that exact relative path. It can't clear
-    // the other half of a move, a collapsed folder, or a later write.
-    fun indexed(folder: String, paths: Sequence<String>) {
+    // A path mentioned by LocalIndexUpdated may refer to a previous write. Only
+    // trust a named update from a scan which *started* after this hint. Clocks
+    // drifting apart, missing events, equal timestamps and whole-folder ranges
+    // all fall back to the bounded targeted scan.
+    fun indexed(folder: String, paths: Sequence<String>, scanStartedMs: Long? = null) {
         val pending = entries[folder] ?: return
-        if ("" in pending) return
+        if ("" in pending || scanStartedMs == null) return
+        val now = wall()
+        val uptime = elapsed()
+        if (scanStartedMs > now) return
         for (path in paths) {
+            val hint = pending[path] ?: continue
+            if (hint.wall >= scanStartedMs ||
+                kotlin.math.abs((now - hint.wall) - (uptime - hint.elapsed)) > 500) continue
             pending.remove(path)
             if (pending.isEmpty()) {
                 entries.remove(folder)
@@ -34,16 +46,16 @@ internal class ScanRanges {
     }
 
     fun add(folder: String, sub: String) {
-        val paths = entries.getOrPut(folder) { linkedSetOf() }
-        if ("" in paths || sub in paths) return
-        if (sub.isEmpty() || paths.size >= 16 || sub.length > 1024) {
+        val paths = entries.getOrPut(folder) { linkedMapOf() }
+        val hint = Hint(wall(), elapsed())
+        if ("" in paths || sub.isEmpty() || sub.length > 1024 || (sub !in paths && paths.size >= 16)) {
             paths.clear()
-            paths.add("")
-        } else paths.add(sub)
+            paths[""] = hint
+        } else paths[sub] = hint
     }
 
     fun drain(): Map<String, List<String?>> = entries.mapValues { (_, paths) ->
-        paths.map { it.ifEmpty { null } }
+        paths.keys.map { it.ifEmpty { null } }
     }.also { entries.clear() }
 
     companion object {

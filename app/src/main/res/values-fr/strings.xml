@@ -1077,4 +1077,6 @@
     <string name="smart_no_folders">Aucun dossier partagé disponible</string>
     <string name="smart_sleeping">Moteur de synchronisation en veille</string>
     <string name="smart_running">Vérification des changements et synchronisation</string>
+    <string name="saf_import_unsafe">Importation suspendue. Rétablissez l’accès au dossier SAF d’origine et attendez la fin de l’écriture des modifications en attente, puis réessayez.</string>
+    <string name="saf_remap_unsafe">Ce dossier contient des modifications en attente. Autorisez de nouveau l’accès au dossier d’origine et attendez la fin de l’écriture.</string>
 </resources>

@@ -1077,4 +1077,6 @@
     <string name="smart_no_folders">Niciun dosar partajat disponibil</string>
     <string name="smart_sleeping">Motor de sincronizare în repaus</string>
     <string name="smart_running">Se verifică modificările și se sincronizează</string>
+    <string name="saf_import_unsafe">Importul a fost întrerupt temporar. Restabilește accesul la dosarul SAF inițial și așteaptă salvarea modificărilor în așteptare, apoi încearcă din nou.</string>
+    <string name="saf_remap_unsafe">Acest dosar are modificări în așteptare. Acordă din nou acces la dosarul inițial și așteaptă finalizarea salvării.</string>
 </resources>

@@ -288,7 +288,8 @@ private fun ImportConfigPreference() {
                                 } else {
                                     Toast.makeText(
                                         context,
-                                        R.string.config_import_failed_no_path,
+                                        if (service.unsafeImport) R.string.saf_import_unsafe
+                                        else R.string.config_import_failed_no_path,
                                         Toast.LENGTH_LONG
                                     ).show()
                                     val intent = Intent(context, LogActivity::class.java)
