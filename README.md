@@ -40,8 +40,16 @@ An intensive rewrite on top of [researchxxl/Syncthing-Fork](https://github.com/r
 - **Root mode (optional, off by default)**: run the Syncthing core as root to sync any directory — e.g. other apps' data — without any bridging. Toggling the setting asks for su authorization with a confirmation warning; the built-in folder picker gains a root browse mode; app-private files are handed back to the app automatically when root is switched off. See the [root mode guide](wiki/tips-and-tricks/Run-as-root-on-rooted-devices.md)
   - Security note: in root mode the core has root-level filesystem access, so the REST API / Web GUI becomes the only barrier — keep GUI authentication enabled and never expose the GUI port beyond localhost.
 - **AMOLED black theme**: follow system / light / dark / AMOLED, switching instantly, with the embedded Web GUI synced to its black theme
-- **Full i18n coverage**: all 38 language packs completed to 100% (496 keys + 8 plurals each, including az / be / ckb / gl created from scratch in this fork). Missing keys were filled in with AI assistance; pre-existing human translations were left untouched. zh-CN has additionally been proofread by the maintainer — corrections for any language via PR are welcome.
+- **Full i18n coverage**: all 38 language packs include the smart sync settings (az / be / ckb / gl created from scratch in this fork). Missing keys were filled in with AI assistance; pre-existing human translations were left untouched. zh-CN has additionally been proofread by the maintainer — corrections for any language via PR are welcome.
 - Application ID changed to `com.github.ywpc05.syncthingfork` (`ywpc05` is the author's former GitHub username; the current account is `100pangci` — same person, historical naming), so it installs alongside the upstream app
+
+### Smart sync on Android
+
+In **Settings → Run conditions**, leave both schedules off to keep the core running whenever conditions allow. A fixed schedule runs for a configured duration and then waits. **Smart sync** is off by default. Enabling it suspends the fixed schedule and keeps its settings. Switching it off restores your previous policy with a fresh interval.
+
+For a phone backing up to an always-on NAS, allow your home Wi-Fi, select its SSID and turn on smart sync. Local changes are batched for 15 seconds. Joining the allowed network also triggers a check. The core sleeps after 60 idle seconds and a final verification. If no shared peer is available, it normally waits two minutes and retries later. Below 20% battery it waits unless charging. Use the **Sync once** Quick Settings tile for a manual check within your run conditions.
+
+A sleeping core cannot accept incoming requests. The default 30-minute remote check can be delayed by Android. Two sleeping devices need overlapping online time. Some SAF providers and root-only paths rely on periodic or manual checks. See the [setup and troubleshooting guide](wiki/tips-and-tricks/Smart-sync.md) and [power measurement procedure](docs/smart-sync-power.md).
 
 ### Service Layer Rewrite
 - The service layer is now fully Kotlin + coroutines / Flow (`SyncthingService` / `RestApi` / event polling / run condition monitoring / `ConfigXml` / receivers / quick-settings tiles / TLS trust manager / notification & config helpers) — zero Java left in the app sources. Dagger has been removed in favor of manual DI, and Volley/guava have been replaced by OkHttp/stdlib.
@@ -63,6 +71,8 @@ An intensive rewrite on top of [researchxxl/Syncthing-Fork](https://github.com/r
 Grab an APK from [Releases](https://github.com/100pangci/Noxfold-Sync/releases/latest), or subscribe via [Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium%3A%2F%2Fapp%2F%7B%22id%22%3A%22com.github.ywpc05.syncthingfork%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2F100pangci%2FNoxfold-Sync%22%2C%22author%22%3A%22100pangci%22%2C%22name%22%3A%22Noxfold-Sync%22%2C%22preferredApkIndex%22%3A0%2C%22additionalSettings%22%3A%22%7B%5C%22verifyLatestTag%5C%22%3Atrue%7D%22%2C%22overrideSource%22%3Anull%7D).
 
 > The application ID is `com.github.ywpc05.syncthingfork` (debug builds get a `.debug` suffix). It differs from both the official app and the upstream `com.github.catfriend1.syncthingfork`, so it installs side by side and **cannot** upgrade either of them in place. Keep the old installation until you verify the migration. Import a compatible `config.zip` via Settings → Import & Export. A five-file core backup without `sharedpreferences.dat` will fail validation. See the [migration guide](wiki/migration/Switching-from-the-deprecated-official-version.md) for the step-by-step flow.
+
+The archive contains private keys. Keep a separate, protected copy and choose a new filename when testing an export. Android removes files in the app-specific external directory on uninstall. After importing, check folder markers, removable storage and SAF permissions before reconnecting. An inaccessible folder no longer triggers a reset of the entire imported index.
 
 ### Signature verification
 

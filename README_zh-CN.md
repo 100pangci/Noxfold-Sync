@@ -40,8 +40,16 @@
 - **Root 模式（可选，默认关闭）**：以 root 身份运行 Syncthing 核心，可直接同步任意目录（如其他应用的数据），无需任何桥接。开关打开时请求 su 授权并弹窗确认；内置目录选择器提供 Root 浏览模式；关闭 root 时自动把应用私有文件的所有权交还给应用。详见 [root 模式说明](wiki/tips-and-tricks/Run-as-root-on-rooted-devices.md)
   - 安全提醒：root 模式下核心拥有 root 级文件系统访问权限，REST API / Web GUI 成了唯一防线——请保持 GUI 鉴权开启，不要把 GUI 端口暴露到 localhost 之外。
 - **AMOLED 纯黑主题**：跟随系统 / 浅色 / 深色 / AMOLED 四档即时切换，同步内嵌 Web GUI 的 black 主题
-- **全量本地化补全**：38 种语言全部补齐至 100%（每种含 496 键 + 8 组复数，其中 az / be / ckb / gl 为本 fork 从零新建）。缺失的键由 AI 补全，原有人工翻译未做改动；简体中文已由维护者重新校对——欢迎为任何语言提 PR 指正。
+- **全量本地化补全**：38 种语言均已包含智能同步文案（其中 az / be / ckb / gl 为本 fork 从零新建）。缺失的键由 AI 补全，原有人工翻译未做改动；简体中文已由维护者重新校对——欢迎为任何语言提 PR 指正。
 - 包名改为 `com.github.ywpc05.syncthingfork`（`ywpc05` 是作者的旧 GitHub 用户名，现账号为 `100pangci`，系同一人，属历史命名），可与上游版本并存安装
+
+### Android 智能同步
+
+在**设置 → 运行条件**中，关闭两种调度时，核心会在条件允许时常驻。固定定时按设置的时长运行，再等待下一个窗口。**智能同步**默认关闭。开启后暂停原定时并保留参数，关闭后按原策略重新计时。
+
+例如，手机向常在线 NAS 备份照片时，选择只允许家中 Wi-Fi 并开启智能同步。在外拍摄的照片会合并处理，回到允许的网络后主动检查。默认等待本地变化停下 15 秒，完成后持续空闲 60 秒再复核休眠。没有可用对端时通常等待 2 分钟，保留待办并稍后重试。电量低于 20% 时暂缓，充电时可放行。需要立即检查时，添加快捷设置磁贴**同步一次**，仍遵守运行条件。
+
+休眠中的核心不能直接接收对端请求。默认每 30 分钟尝试检查远端，Android 可能推迟执行。两端都休眠时，需要安排重叠的在线时间。部分 SAF 和仅 Root 可读的路径依赖周期或手动检查。详见[使用说明](wiki/tips-and-tricks/Smart-sync.md)和[耗电复测方法](docs/smart-sync-power.md)。
 
 ### 服务层重写
 - 服务层已全部迁移为 Kotlin + 协程 / Flow（`SyncthingService` / `RestApi` / 事件轮询 / 运行条件监视 / `ConfigXml` / 广播接收器 / 快捷设置磁贴 / TLS 信任管理器 / 通知与配置辅助类）——应用源码零 Java。Dagger 已移除，改为手动 DI；Volley/guava 已替换为 OkHttp/标准库。
@@ -63,6 +71,8 @@
 前往 [Releases](https://github.com/100pangci/Noxfold-Sync/releases/latest) 下载 APK，或使用 [Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium%3A%2F%2Fapp%2F%7B%22id%22%3A%22com.github.ywpc05.syncthingfork%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2F100pangci%2FNoxfold-Sync%22%2C%22author%22%3A%22100pangci%22%2C%22name%22%3A%22Noxfold-Sync%22%2C%22preferredApkIndex%22%3A0%2C%22additionalSettings%22%3A%22%7B%5C%22verifyLatestTag%5C%22%3Atrue%7D%22%2C%22overrideSource%22%3Anull%7D) 订阅更新。
 
 > 应用包名为 `com.github.ywpc05.syncthingfork`（debug 构建带 `.debug` 后缀），与官方版、上游 `com.github.catfriend1.syncthingfork` 均不同，可并存安装，**无法**在它们基础上原地升级。迁移时先保留旧应用，在「设置 → 导入导出」中导入兼容的 `config.zip`。只含五个核心文件、缺少 `sharedpreferences.dat` 的备份无法通过校验。分步流程见[迁移指南](wiki/migration/Switching-from-the-deprecated-official-version.md)。
+
+存档包含设备私钥，请另存受保护的副本，试导出时使用新文件名。卸载应用会清除应用专属的外部文件目录。恢复配置后，先检查文件夹标记、外置卷和 SAF 授权，再恢复联网。单个目录暂时不可见时，导入流程会保留整套索引。
 
 ### 签名校验
 
