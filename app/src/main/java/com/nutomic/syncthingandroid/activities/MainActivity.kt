@@ -423,6 +423,7 @@ class MainActivity : SyncthingActivity(), OnServiceStateChangeListener {
         val action = intent?.action
         if (ACTION_EXIT == action) {
             Log.i(TAG, "Exit app requested by notification action")
+            com.nutomic.syncthingandroid.util.JobUtils.exit(this)
             stopService(Intent(this, SyncthingService::class.java))
             finishAndRemoveTask()
         }
@@ -464,6 +465,7 @@ class MainActivity : SyncthingActivity(), OnServiceStateChangeListener {
             return
         }
         Log.i(TAG, "Exiting app on user request")
+        com.nutomic.syncthingandroid.util.JobUtils.exit(this)
         stopService(Intent(this, SyncthingService::class.java))
         finishAndRemoveTask()
     }

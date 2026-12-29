@@ -238,6 +238,30 @@ class EventPollerTest {
     }
 
     @Test
+    fun smartSessionReadsStartupEventsAndDropsLateResponseAfterStop() {
+        org.mockito.Mockito.`when`(restApi.smartMonitoring).thenReturn(true)
+        persistLastId(42)
+        stubProbe(lastId = 80)
+        lateinit var response: RestApi.OnReceiveEventListener
+        doAnswer { invocation ->
+            response = invocation.getArgument(2)
+            null
+        }.`when`(restApi).getEvents(eq(0L), eq(0L), any())
+        poller.start()
+        runPollCycle()
+        val progress = event("FolderScanProgress")
+        response.onEvent(progress, buildJsonObject {})
+        verify(restApi).recordSmartEvent(progress)
+        poller.stop()
+        val stale = event("ConfigSaved")
+        response.onEvent(stale, buildJsonObject {})
+        response.onDone(84)
+        verify(restApi, never()).recordSmartEvent(stale)
+        verify(restApi, never()).reloadConfig()
+        assertEquals(42L, prefs.getLong(Constants.PREF_EVENT_PROCESSOR_LAST_SYNC_ID, 0L))
+    }
+
+    @Test
     fun startTwice_onlyOneLoopRuns() {
         stubProbe(lastId = 0)
         stubFetch(lastId = 0)

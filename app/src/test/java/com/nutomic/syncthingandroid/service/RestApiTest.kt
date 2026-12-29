@@ -481,6 +481,47 @@ class RestApiTest {
         }
     }
 
+    @Test
+    fun smartScanUsesOneEncodedSubpathAndProbeRejectsRemainingDelete() {
+        val ready = CountDownLatch(1)
+        restApi = RestApi(context, server.url("/").toUrl(), API_KEY, { ready.countDown() }, {}, bridgeScope)
+        restApi.smartMonitoring = true
+        assertEquals(SmartEvidence.State.FAILED, runBlocking { restApi.smartProbe() }.state)
+        restApi.readConfigFromRestApi()
+        assertTrue(ready.await(10, TimeUnit.SECONDS))
+        awaitPathHit("/rest/db/completion")
+        awaitPathHit("/rest/system/connections")
+
+        val child = "camera/space & #1"
+        dispatcher.enqueueFor("/rest/db/scan", MockResponse().setResponseCode(200))
+        runBlocking {
+            assertTrue(!restApi.smartScan("f1", "../outside"))
+            assertTrue(!restApi.smartScan("missing", child))
+            assertTrue(restApi.smartScan("f1", child))
+        }
+        val requests = generateSequence { server.takeRequest(100, TimeUnit.MILLISECONDS) }.toList()
+        val scan = requests.single { it.path!!.startsWith("/rest/db/scan") }
+        assertEquals("POST", scan.method)
+        assertEquals("f1", scan.requestUrl!!.queryParameter("folder"))
+        assertEquals(child, scan.requestUrl!!.queryParameter("sub"))
+
+        dispatcher.enqueueFor("/rest/system/connections", MockResponse().setBody(
+            """{"connections":{"$REMOTE_DEVICE_ID":{"connected":true,"paused":false,"startedAt":"2026-01-01T00:00:00Z"}}}"""
+        ))
+        dispatcher.enqueueFor("/rest/db/status", MockResponse().setBody(
+            """{"state":"idle","error":"","errors":0,"sequence":3,"remoteSequence":{"$REMOTE_DEVICE_ID":1},
+                "needTotalItems":0,"needDeletes":0,"needBytes":0,"localFiles":5}"""
+        ))
+        dispatcher.enqueueFor("/rest/db/completion", MockResponse().setBody(
+            """{"completion":100,"remoteState":"valid","sequence":1,"needItems":0,"needDeletes":1,"needBytes":0}"""
+        ))
+        val evidence = runBlocking { restApi.smartProbe() }
+        assertEquals(SmartEvidence.State.WAITING, evidence.state)
+        assertEquals(1, dispatcher.hitsOf("/rest/db/scan"))
+        assertEquals(1, dispatcher.hitsOf("/rest/db/status"))
+        assertEquals(2, dispatcher.hitsOf("/rest/db/completion"))
+    }
+
     // endregion
 
     /** Awaits the asynchronous startup query burst so tests that issue their own requests

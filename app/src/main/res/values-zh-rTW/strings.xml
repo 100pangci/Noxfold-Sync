@@ -1057,4 +1057,26 @@
     <plurals name="folder_local_status">
         <item quantity="other">本機：%1$d 個檔案 · %2$s</item>
     </plurals>
+
+    <!-- Smart sync -->
+    <string name="smart_title">智慧同步</string>
+    <string name="smart_summary">檔案有變更時同步，並定期檢查遠端。閒置後同步核心會休眠。</string>
+    <string name="smart_schedule_paused">智慧同步已暫停排程。關閉智慧同步後將恢復原有排程設定。</string>
+    <string name="smart_wifi">連上指定 Wi-Fi 時檢查更新</string>
+    <string name="smart_charging">充電時不受最低電量限制</string>
+    <string name="smart_once">同步一次</string>
+    <string name="smart_debounce">本機變更後等待時間（秒）</string>
+    <string name="smart_idle">休眠前閒置時間（秒）</string>
+    <string name="smart_interval">遠端檢查間隔（分鐘）</string>
+    <string name="smart_offline">等待對端上線時間（分鐘）</string>
+    <string name="smart_battery">最低電量（%）</string>
+    <string name="smart_restore">還原預設值</string>
+    <string name="smart_waiting">等待符合執行條件</string>
+    <string name="smart_low_battery">電量過低，已暫緩同步</string>
+    <string name="smart_incomplete">同步尚未完成</string>
+    <string name="smart_accepted">已收到同步要求</string>
+    <string name="smart_blocked">目前執行條件不允許同步</string>
+    <string name="smart_no_folders">沒有可同步的共用資料夾</string>
+    <string name="smart_sleeping">同步核心已休眠</string>
+    <string name="smart_running">正在檢查並同步</string>
 </resources>

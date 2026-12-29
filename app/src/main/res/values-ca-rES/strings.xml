@@ -1055,4 +1055,26 @@
 
     <string name="hide_from_recents_title">Amaga a les aplicacions recents</string>
     <string name="hide_from_recents_summary">Amaga l’aplicació de la llista de tasques recents mentre la sincronització en segon pla continua. Pots obrir-la des del llançador o la notificació.</string>
+
+    <!-- Smart sync -->
+    <string name="smart_title">Sincronització intel·ligent</string>
+    <string name="smart_summary">Sincronitza quan canvien els fitxers i comprova els canvis periòdicament. El motor reposa quan està inactiu.</string>
+    <string name="smart_schedule_paused">La sincronització intel·ligent posa en pausa aquesta programació. Desactiveu-la per recuperar aquests paràmetres.</string>
+    <string name="smart_wifi">Cerca canvis en connectar-se a les xarxes Wi-Fi seleccionades</string>
+    <string name="smart_charging">Ignora el nivell mínim de bateria durant la càrrega</string>
+    <string name="smart_once">Sincronitza un cop</string>
+    <string name="smart_debounce">Espera després dels canvis locals (s)</string>
+    <string name="smart_idle">Inactivitat abans del repòs (s)</string>
+    <string name="smart_interval">Interval de comprovació remota (min)</string>
+    <string name="smart_offline">Espera pels altres dispositius (min)</string>
+    <string name="smart_battery">Nivell mínim de bateria (%)</string>
+    <string name="smart_restore">Restaura els valors predeterminats</string>
+    <string name="smart_waiting">S’estan esperant les condicions d’execució</string>
+    <string name="smart_low_battery">Sincronització en pausa per bateria baixa</string>
+    <string name="smart_incomplete">Sincronització incompleta</string>
+    <string name="smart_accepted">S’ha sol·licitat la sincronització</string>
+    <string name="smart_blocked">Les condicions d’execució impedeixen sincronitzar</string>
+    <string name="smart_no_folders">No hi ha cap carpeta compartida disponible</string>
+    <string name="smart_sleeping">Motor de sincronització en repòs</string>
+    <string name="smart_running">S’estan cercant canvis i sincronitzant</string>
 </resources>

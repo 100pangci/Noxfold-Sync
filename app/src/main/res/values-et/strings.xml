@@ -1055,4 +1055,26 @@
 
     <string name="hide_from_recents_title">Peida hiljutiste rakenduste loendist</string>
     <string name="hide_from_recents_summary">Peidab rakenduse hiljutiste toimingute loendist, samal ajal kui taustal sünkroonimine jätkub. Rakenduse saab avada käivitajast või teavituse kaudu.</string>
+
+    <!-- Smart sync -->
+    <string name="smart_title">Nutikas sünkroonimine</string>
+    <string name="smart_summary">Sünkroonib failimuudatuste korral ja kontrollib muutusi korrapäraselt. Jõudeolekus läheb tuum unerežiimi.</string>
+    <string name="smart_schedule_paused">Nutikas sünkroonimine peatab selle ajakava. Nende seadete taastamiseks lülita see välja.</string>
+    <string name="smart_wifi">Kontrolli muudatusi valitud WiFi-võrguga liitumisel</string>
+    <string name="smart_charging">Eira laadimise ajal aku alampiiri</string>
+    <string name="smart_once">Sünkrooni üks kord</string>
+    <string name="smart_debounce">Ooteaeg pärast kohalikke muudatusi (s)</string>
+    <string name="smart_idle">Jõudeaeg enne unerežiimi (s)</string>
+    <string name="smart_interval">Kaugkontrolli intervall (min)</string>
+    <string name="smart_offline">Teiste seadmete ooteaeg (min)</string>
+    <string name="smart_battery">Aku minimaalne laetus (%)</string>
+    <string name="smart_restore">Taasta vaikeväärtused</string>
+    <string name="smart_waiting">Ootan käivitustingimuste täitumist</string>
+    <string name="smart_low_battery">Sünkroonimine peatatud aku vähese laetuse tõttu</string>
+    <string name="smart_incomplete">Sünkroonimine pole lõppenud</string>
+    <string name="smart_accepted">Sünkroonimist taotleti</string>
+    <string name="smart_blocked">Käivitustingimused takistavad sünkroonimist</string>
+    <string name="smart_no_folders">Saadaolevaid jagatud kaustu pole</string>
+    <string name="smart_sleeping">Sünkroonimistuum on unerežiimis</string>
+    <string name="smart_running">Kontrollin muudatusi ja sünkroonin</string>
 </resources>

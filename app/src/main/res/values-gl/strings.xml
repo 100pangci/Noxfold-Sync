@@ -1086,4 +1086,26 @@
 
     <string name="hide_from_recents_title">Agochar das aplicacións recentes</string>
     <string name="hide_from_recents_summary">Agocha a aplicación da lista de tarefas recentes mentres continúa a sincronización en segundo plano. Podes abrila desde o iniciador ou a notificación.</string>
+
+    <!-- Smart sync -->
+    <string name="smart_title">Sincronización intelixente</string>
+    <string name="smart_summary">Sincroniza ao cambiar os ficheiros e busca cambios periodicamente. O motor repousa durante a inactividade.</string>
+    <string name="smart_schedule_paused">A sincronización intelixente pon en pausa esta programación. Desactívaa para recuperar estes axustes.</string>
+    <string name="smart_wifi">Buscar cambios ao conectar coas redes Wi-Fi seleccionadas</string>
+    <string name="smart_charging">Ignorar o nivel mínimo de batería durante a carga</string>
+    <string name="smart_once">Sincronizar unha vez</string>
+    <string name="smart_debounce">Espera tras cambios locais (s)</string>
+    <string name="smart_idle">Inactividade antes do repouso (s)</string>
+    <string name="smart_interval">Intervalo de comprobación remota (min)</string>
+    <string name="smart_offline">Espera por outros dispositivos (min)</string>
+    <string name="smart_battery">Nivel mínimo de batería (%)</string>
+    <string name="smart_restore">Restablecer os valores predeterminados</string>
+    <string name="smart_waiting">Agardando polas condicións de execución</string>
+    <string name="smart_low_battery">Sincronización en pausa por batería baixa</string>
+    <string name="smart_incomplete">Sincronización incompleta</string>
+    <string name="smart_accepted">Solicitouse a sincronización</string>
+    <string name="smart_blocked">As condicións de execución impiden sincronizar</string>
+    <string name="smart_no_folders">Non hai cartafoles compartidos dispoñibles</string>
+    <string name="smart_sleeping">Motor de sincronización en repouso</string>
+    <string name="smart_running">Buscando cambios e sincronizando</string>
 </resources>

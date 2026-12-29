@@ -1055,4 +1055,26 @@
 
     <string name="hide_from_recents_title">Ocultar de las aplicaciones recientes</string>
     <string name="hide_from_recents_summary">Oculta la aplicación de la lista de tareas recientes mientras continúa la sincronización en segundo plano. Puedes abrirla desde el lanzador o desde la notificación.</string>
+
+    <!-- Smart sync -->
+    <string name="smart_title">Sincronización inteligente</string>
+    <string name="smart_summary">Sincroniza al cambiar los archivos y busca cambios periódicamente. El motor entra en reposo cuando está inactivo.</string>
+    <string name="smart_schedule_paused">La sincronización inteligente pausa esta programación. Desactívala para recuperar estos ajustes.</string>
+    <string name="smart_wifi">Buscar cambios al conectarse a las redes Wi-Fi seleccionadas</string>
+    <string name="smart_charging">Ignorar el nivel mínimo de batería durante la carga</string>
+    <string name="smart_once">Sincronizar una vez</string>
+    <string name="smart_debounce">Espera tras cambios locales (s)</string>
+    <string name="smart_idle">Inactividad antes del reposo (s)</string>
+    <string name="smart_interval">Intervalo de comprobación remota (min)</string>
+    <string name="smart_offline">Espera a otros dispositivos (min)</string>
+    <string name="smart_battery">Nivel mínimo de batería (%)</string>
+    <string name="smart_restore">Restablecer valores predeterminados</string>
+    <string name="smart_waiting">Esperando las condiciones de ejecución</string>
+    <string name="smart_low_battery">Sincronización en pausa por batería baja</string>
+    <string name="smart_incomplete">Sincronización incompleta</string>
+    <string name="smart_accepted">Sincronización solicitada</string>
+    <string name="smart_blocked">Las condiciones de ejecución impiden la sincronización</string>
+    <string name="smart_no_folders">No hay carpetas compartidas disponibles</string>
+    <string name="smart_sleeping">Motor de sincronización en reposo</string>
+    <string name="smart_running">Buscando cambios y sincronizando</string>
 </resources>

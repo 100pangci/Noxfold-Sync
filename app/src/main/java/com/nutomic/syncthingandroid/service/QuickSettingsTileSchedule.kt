@@ -1,7 +1,6 @@
 package com.nutomic.syncthingandroid.service
 
 import android.content.ComponentName
-import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.SharedPreferences
@@ -21,20 +20,37 @@ class QuickSettingsTileSchedule : TileService(), ServiceConnection, SyncthingSer
     private var preferences: SharedPreferences? = null
     private var syncthingService: SyncthingService? = null
     private var tilesAvailableState = Tile.STATE_INACTIVE
+    private var bound = false
 
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, pref ->
-        if (pref != null && pref == Constants.PREF_BTNSTATE_FORCE_START_STOP) {
+        if (pref == Constants.PREF_BTNSTATE_FORCE_START_STOP ||
+            pref == Constants.PREF_RUN_ON_TIME_SCHEDULE || pref == Constants.PREF_SYNC_DURATION_MINUTES ||
+            pref == SmartPreferences.ENABLED || pref == null
+        ) {
             refreshTile()
         }
     }
 
     override fun onDestroy() {
         logV("onDestroy()")
+        detach()
+        super.onDestroy()
+    }
+
+    override fun onStopListening() {
+        detach()
+        super.onStopListening()
+    }
+
+    private fun detach() {
         syncthingService?.let {
             it.unregisterOnServiceStateChangeListener(this)
             syncthingService = null
         }
         preferences?.unregisterOnSharedPreferenceChangeListener(prefListener)
+        preferences = null
+        if (!bound) return
+        bound = false
         try {
             unbindService(this)
         } catch (e: IllegalArgumentException) {
@@ -42,7 +58,6 @@ class QuickSettingsTileSchedule : TileService(), ServiceConnection, SyncthingSer
         } catch (e: IllegalStateException) {
             logV("Service not bound or already unbound")
         }
-        super.onDestroy()
     }
 
     override fun onStartListening() {
@@ -52,11 +67,14 @@ class QuickSettingsTileSchedule : TileService(), ServiceConnection, SyncthingSer
             preferences = prefs
             prefs.registerOnSharedPreferenceChangeListener(prefListener)
 
-            try {
-                val bindIntent = Intent(application, SyncthingService::class.java)
-                bindService(bindIntent, this, Context.BIND_AUTO_CREATE)
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to bind to SyncthingService", e)
+            if (!bound && SyncthingService.isRunning) {
+                try {
+                    val bindIntent = Intent(application, SyncthingService::class.java)
+                    // Expanding Quick Settings must not create a monitoring service after exit.
+                    bound = bindService(bindIntent, this, 0)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to bind to SyncthingService", e)
+                }
             }
 
             refreshTile()
@@ -66,7 +84,7 @@ class QuickSettingsTileSchedule : TileService(), ServiceConnection, SyncthingSer
 
     override fun onClick() {
         val tile = qsTile ?: return
-        if (tile.state == Tile.STATE_UNAVAILABLE) {
+        if (tile.state == Tile.STATE_UNAVAILABLE || setTileUnavailable()) {
             return
         }
         RunConditionEvents.fireSyncTrigger(beginActiveTimeWindow = true)
@@ -81,12 +99,13 @@ class QuickSettingsTileSchedule : TileService(), ServiceConnection, SyncthingSer
 
     private fun setTileUnavailable(): Boolean {
         val tile = qsTile ?: return false
-        val prefs = preferences ?: return false
+        val prefs = preferences ?: return true
 
         val syncthingRunning = SyncthingService.isRunning
 
         // Disable tile if app is not running, schedule is off, or syncthing is force-started/stopped.
         if (syncthingRunning &&
+            !prefs.getBoolean(SmartPreferences.ENABLED, false) &&
             prefs.getBoolean(Constants.PREF_RUN_ON_TIME_SCHEDULE, false) &&
             prefs.getInt(
                 Constants.PREF_BTNSTATE_FORCE_START_STOP,
@@ -102,6 +121,7 @@ class QuickSettingsTileSchedule : TileService(), ServiceConnection, SyncthingSer
 
     override fun onServiceConnected(name: ComponentName, service: IBinder) {
         logV("onServiceConnected(ComponentName=$name, IBinder=$service)")
+        if (!bound) return
         val syncthingService = (service as SyncthingServiceBinder).service
         this.syncthingService = syncthingService
         syncthingService.registerOnServiceStateChangeListener(this)
@@ -109,14 +129,11 @@ class QuickSettingsTileSchedule : TileService(), ServiceConnection, SyncthingSer
 
     override fun onServiceDisconnected(componentName: ComponentName) {
         syncthingService = null
+        updateTile(Tile.STATE_UNAVAILABLE)
     }
 
     private fun updateTile(newState: Int) {
         val tile = qsTile ?: return
-        if (newState == tile.state) return
-
-        tile.state = newState
-
         val label = if (newState == Tile.STATE_INACTIVE || newState == Tile.STATE_ACTIVE) {
             getString(
                 R.string.qs_schedule_label_minutes,
@@ -125,6 +142,8 @@ class QuickSettingsTileSchedule : TileService(), ServiceConnection, SyncthingSer
         } else {
             getString(R.string.qs_schedule_disabled)
         }
+        if (newState == tile.state && label == tile.label) return
+        tile.state = newState
         tile.label = label
 
         tile.updateTile()

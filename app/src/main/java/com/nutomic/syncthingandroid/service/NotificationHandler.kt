@@ -110,7 +110,7 @@ class NotificationHandler(context: Context) {
         }
 
         // Prepare notification builder.
-        val text: String = when (currentServiceState) {
+        val text: String = service.smartReason ?: when (currentServiceState) {
             State.ERROR, State.INIT -> context.getString(R.string.syncthing_terminated)
             State.DISABLED -> context.getString(R.string.syncthing_disabled)
             State.STARTING -> context.getString(R.string.syncthing_starting)

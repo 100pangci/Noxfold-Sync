@@ -1057,4 +1057,26 @@
 
     <string name="hide_from_recents_title">Ocultar das aplicações recentes</string>
     <string name="hide_from_recents_summary">Oculta a aplicação da lista de tarefas recentes enquanto a sincronização em segundo plano continua. Pode abri-la a partir do iniciador de aplicações ou da notificação.</string>
+
+    <!-- Smart sync -->
+    <string name="smart_title">Sincronização inteligente</string>
+    <string name="smart_summary">Sincroniza quando os ficheiros mudam e procura alterações periodicamente. O motor entra em repouso quando está inativo.</string>
+    <string name="smart_schedule_paused">A sincronização inteligente suspende este horário. Desative-a para restaurar estas definições.</string>
+    <string name="smart_wifi">Procurar alterações ao ligar às redes Wi-Fi selecionadas</string>
+    <string name="smart_charging">Ignorar o nível mínimo da bateria durante o carregamento</string>
+    <string name="smart_once">Sincronizar uma vez</string>
+    <string name="smart_debounce">Espera após alterações locais (s)</string>
+    <string name="smart_idle">Inatividade antes do repouso (s)</string>
+    <string name="smart_interval">Intervalo de verificação remota (min)</string>
+    <string name="smart_offline">Espera por outros dispositivos (min)</string>
+    <string name="smart_battery">Nível mínimo da bateria (%)</string>
+    <string name="smart_restore">Repor predefinições</string>
+    <string name="smart_waiting">A aguardar as condições de execução</string>
+    <string name="smart_low_battery">Sincronização suspensa devido a bateria fraca</string>
+    <string name="smart_incomplete">Sincronização incompleta</string>
+    <string name="smart_accepted">Sincronização pedida</string>
+    <string name="smart_blocked">As condições de execução impedem a sincronização</string>
+    <string name="smart_no_folders">Nenhuma pasta partilhada disponível</string>
+    <string name="smart_sleeping">Motor de sincronização em repouso</string>
+    <string name="smart_running">A procurar alterações e a sincronizar</string>
 </resources>

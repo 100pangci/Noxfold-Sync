@@ -52,13 +52,16 @@ import java.util.concurrent.Executors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.decodeFromString
@@ -90,6 +93,8 @@ class RestApi(
 
     companion object {
         private const val TAG = "RestApi"
+        private const val SCAN_TIMEOUT_MS = 120_000L
+        private const val SHUTDOWN_TIMEOUT_MS = 2_000L
 
         /**
          * The versioning cleanup workaround is triggered every Nth app start to save resources.
@@ -141,15 +146,18 @@ class RestApi(
     }
 
     private val context: Context = context
-    private var url: URL = url
+    @Volatile private var url: URL = url
 
     /**
      * Scope for fire-and-forget requests and the legacy callback API. Callbacks are
      * delivered on the main thread like Volley did (phase6a); tests may inject a scope
      * for deterministic delivery.
      */
-    private val restScope: CoroutineScope =
+    private val ownerScope: CoroutineScope =
         scope ?: CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val restScope = CoroutineScope(
+        ownerScope.coroutineContext + SupervisorJob(ownerScope.coroutineContext[Job])
+    )
 
     private val httpsCertFile: File = Constants.getHttpsCertFile(context)
 
@@ -171,7 +179,8 @@ class RestApi(
     /**
      * Results cached from systemInfo.
      */
-    private var localDeviceId: String? = null
+    @Volatile private var localDeviceId: String? = null
+    @Volatile private var coreStartedAt: String? = null
     private var urVersionMax: Int? = null
 
     /**
@@ -218,7 +227,8 @@ class RestApi(
     private var lastOnlineDeviceCount = 0
     private var lastTotalSyncCompletion = -1
 
-    private var hasShutdown = false
+    @Volatile private var hasShutdown = false
+    @Volatile private var shutdownRequest: Job? = null
 
     private val executorService: ExecutorService = Executors.newSingleThreadExecutor()
 
@@ -234,6 +244,84 @@ class RestApi(
         private set
 
     private var config: Config? = null
+
+    @Volatile private var probe: SmartProbe? = null
+    @Volatile internal var onSmartIndexed: ((String, kotlinx.serialization.json.JsonArray) -> Unit)? = null
+    @Volatile var onSmartActivity: (() -> Unit)? = null
+    var smartMonitoring: Boolean
+        get() = probe != null
+        set(enabled) {
+            if (enabled == smartMonitoring || hasShutdown) return
+            probe = if (enabled) SmartProbe() else null
+            refreshSmartScope()
+        }
+
+    val smartRevision: Long get() = probe?.revision ?: -1L
+    val smartProgress: Long get() = probe?.progress ?: 0L
+
+    private fun refreshSmartScope() {
+        val session = probe ?: return
+        session.configure(synchronized(configLock) { SmartTarget.from(config, localDeviceId) })
+    }
+
+    internal fun recordSmartEvent(event: Event) {
+        if (probe?.event(event) == true) onSmartActivity?.invoke()
+    }
+
+    private fun smartClient(scan: Boolean): ApiClient {
+        val target = url
+        val timeout = if (scan) SCAN_TIMEOUT_MS else 5_000L
+        return clients.getOrPut("smart/$timeout/$target") {
+            // Retrying a timed-out db/scan can enqueue another copy of the same work.
+            // Avoid logging URL parameters (ids and relative paths).
+            ApiClient(httpsCertFile, target, apiKey, maxAttempts = 1, timeoutMs = timeout, logFailures = false)
+        }
+    }
+
+    suspend fun smartProbe(): SmartEvidence = withContext(Dispatchers.IO) {
+        val session = probe ?: return@withContext SmartEvidence(SmartEvidence.State.FAILED)
+        val client = smartClient(scan = false)
+        val evidence = session.read(coreStartedAt, client::get)
+        if (!hasShutdown && probe === session) evidence else SmartEvidence(SmartEvidence.State.FAILED)
+    }
+
+    /** A successful POST acknowledges a scan only. It says nothing about peer completion. */
+    suspend fun smartScan(folderId: String, sub: String? = null): Boolean {
+        val session = probe ?: return false
+        if (folderId.isBlank() || findFolderReadonly(folderId)?.paused != false) return false
+        if (sub != null && (sub.isBlank() || sub.startsWith('/') ||
+                sub.split('/').any { it == ".." || it == "." || it.isEmpty() })) return false
+        val params = mutableMapOf("folder" to folderId)
+        if (sub != null) params["sub"] = sub
+        session.scanStarted()
+        var ok = false
+        try {
+            ok = withTimeoutOrNull(SCAN_TIMEOUT_MS) {
+                withContext(Dispatchers.IO) {
+                    if (hasShutdown || probe !== session) return@withContext false
+                    smartClient(scan = true).post(ApiClient.URI_DB_SCAN, params)
+                    !hasShutdown && probe === session
+                }
+            } == true
+            return ok
+        } catch (_: IOException) {
+            return false
+        } finally {
+            session.scanFinished(folderId, ok)
+            if (probe === session) onSmartActivity?.invoke()
+        }
+    }
+
+    /** Called by the scheduler after the final generation, policy and SAF checks. */
+    fun confirmSmartCompletion(evidence: SmartEvidence) {
+        val confirmed = probe?.takeCompletions(evidence) ?: return
+        for ((id, device) in confirmed) {
+            val folder = findFolderReadonly(id) ?: continue
+            if (folder.paused || folder.getDevice(device) == null) continue
+            localCompletion.setRemoteIndexUpdated(id, false)
+            ownerScope.launch(Dispatchers.IO) { onFolderSyncCompleted(folder, "idle", device) }
+        }
+    }
 
     init {
         val app = context.applicationContext as SyncthingApp
@@ -320,6 +408,7 @@ class RestApi(
         }, { })
         getSystemStatus { info ->
             localDeviceId = info.myID
+            coreStartedAt = info.startTime
             urVersionMax = info.urVersionMax
             synchronized(asyncQueryCompleteLock) {
                 asyncQuerySystemStatusComplete = true
@@ -335,9 +424,11 @@ class RestApi(
         ) {
             LogV("Reading config from REST completed. Syncthing version is $version")
             // Tell SyncthingService it can transition to State.ACTIVE.
+            if (hasShutdown) return
+            refreshSmartScope()
             onApiAvailableListener.onApiAvailable()
 
-            triggerVersioningCleanupIfNecessary()
+            if (!smartMonitoring) triggerVersioningCleanupIfNecessary()
         }
     }
 
@@ -381,6 +472,7 @@ class RestApi(
         if (!configParseSuccess) {
             throw RuntimeException("config is null: $configResult")
         }
+        refreshSmartScope()
         Log.d(TAG, "onReloadConfigComplete: Successfully parsed configuration.")
         val confirmedLocalDiscovery = synchronized(configLock) { config?.options?.localAnnounceEnabled }
         if (!hasShutdown && confirmedLocalDiscovery != null) {
@@ -617,6 +709,10 @@ class RestApi(
             Log.d(TAG, "rescanFolderByPath: No configured folder at '$folderPath', skipping")
             return
         }
+        if (smartMonitoring) {
+            restScope.launch { smartScan(folderId) }
+            return
+        }
         Log.d(TAG, "rescanFolderByPath: '$folderPath' -> folder '$folderId'")
         apiPost(ApiClient.URI_DB_SCAN, params("folder" to folderId))
     }
@@ -650,7 +746,8 @@ class RestApi(
         synchronized(configLock) {
             jsonConfig = jsonCodec.encodeToString(config)
         }
-        apiPost(ApiClient.URI_SYSTEM_CONFIG, null, jsonConfig)
+        probe?.invalidateConfig()
+        apiPost(ApiClient.URI_SYSTEM_CONFIG, null, jsonConfig, onSuccess = { refreshSmartScope() })
         url = webGuiUrl
         onConfigChangedListener.onConfigChanged()
     }
@@ -659,14 +756,32 @@ class RestApi(
      * Posts shutdown request.
      * This will cause SyncthingNative to exit and not restart.
      */
+    @Synchronized
     fun shutdown() {
+        if (hasShutdown) return
         hasShutdown = true
+        probe = null
+        onSmartActivity = null
+        onSmartIndexed = null
+        restScope.cancel()
         executorService.shutdownNow()
+        val address = url
+        shutdownRequest = ownerScope.launch(Dispatchers.IO) {
+            try {
+                withTimeoutOrNull(SHUTDOWN_TIMEOUT_MS) {
+                    ApiClient(httpsCertFile, address, apiKey, maxAttempts = 1,
+                        timeoutMs = SHUTDOWN_TIMEOUT_MS, logFailures = false)
+                        .post(ApiClient.URI_SYSTEM_SHUTDOWN)
+                }
+            } catch (_: IOException) {
+                // A normal core shutdown may close the connection before the response.
+            }
+        }
         // Util.killProcess polls via "ps" and must not run on the main thread. Cleaning up a
         // stale versioning "find" helper has no ordering dependency with the shutdown POST.
         // The helper is a child of the syncthing core, so in root mode it runs as root too
         // and both ps and kill must go through the root shell.
-        restScope.launch(Dispatchers.IO) {
+        ownerScope.launch(Dispatchers.IO) {
             // Under root, a bare "find" name match would signal every find process on the
             // system. Narrow it down to instances operating on OUR folder paths - the
             // core spawns the versioning helper with the folder as its search root, which
@@ -685,7 +800,12 @@ class RestApi(
                 Util.killProcess(VERSIONING_CLEANUP_PROCESS_NAME)
             }
         }
-        apiPost(ApiClient.URI_SYSTEM_SHUTDOWN)
+    }
+
+    /** Drain the one-shot POST before the GUI port may be reused by another core. */
+    suspend fun awaitShutdown() {
+        val job = shutdownRequest ?: return
+        if (withTimeoutOrNull(SHUTDOWN_TIMEOUT_MS) { job.join() } == null) job.cancel()
     }
 
     val folders: List<Folder>
@@ -794,6 +914,7 @@ class RestApi(
 
     private suspend fun postConfigAndWait(updated: Config) {
         val currentUrl = url
+        probe?.invalidateConfig()
         clientFor(currentUrl).post(
             ApiClient.URI_SYSTEM_CONFIG,
             body = jsonCodec.encodeToString(updated),
@@ -802,6 +923,7 @@ class RestApi(
             config = updated
             url = webGuiUrl
         }
+        refreshSmartScope()
         onConfigChangedListener.onConfigChanged()
     }
 
@@ -1332,7 +1454,7 @@ class RestApi(
                 }
 
                 val cachedFolderStatus = cacheEntry.cachedFolderStatus
-                if (cachedFolderStatus.remoteIndexUpdated) {
+                if (!smartMonitoring && cachedFolderStatus.remoteIndexUpdated) {
                     localCompletion.setRemoteIndexUpdated(folderId, false)
                     planOnFolderSyncCompleted = true
                 }
@@ -1510,7 +1632,7 @@ class RestApi(
             if (config.folders != null) {
                 for (folder in config.folders!!) {
                     val folderPrefixAndId = Constants.PREF_OBJECT_PREFIX_FOLDER + folder.id
-                    val shouldPause = runConditionMonitor.getCustomSyncConditionsPause(folderPrefixAndId)
+                    val shouldPause = runConditionMonitor.pauseFor(folderPrefixAndId, folder.paused, applying = true)
                     if (shouldPause == null) {
                         continue
                     }
@@ -1530,7 +1652,7 @@ class RestApi(
             if (config.devices != null) {
                 for (device in config.devices!!) {
                     val devicePrefixAndId = Constants.PREF_OBJECT_PREFIX_DEVICE + device.deviceID
-                    val shouldPause = runConditionMonitor.getCustomSyncConditionsPause(devicePrefixAndId)
+                    val shouldPause = runConditionMonitor.pauseFor(devicePrefixAndId, device.paused, applying = true)
                     if (shouldPause == null) {
                         continue
                     }

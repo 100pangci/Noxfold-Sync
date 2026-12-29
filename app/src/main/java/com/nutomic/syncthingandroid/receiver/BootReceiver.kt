@@ -25,7 +25,14 @@ class BootReceiver : BroadcastReceiver() {
             return
         }
 
-        startServiceCompat(context)
+        if (com.nutomic.syncthingandroid.util.JobUtils.runtime(context).getBoolean("exit", false)) return
+        try {
+            startServiceCompat(context)
+        } catch (_: IllegalStateException) {
+            android.util.Log.i("SmartSync", "boot deferred")
+        } catch (_: SecurityException) {
+            android.util.Log.i("SmartSync", "boot permission unavailable")
+        }
     }
 
     companion object {

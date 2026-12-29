@@ -1058,4 +1058,26 @@
 
     <string name="hide_from_recents_title">Piilota viimeksi käytetyistä sovelluksista</string>
     <string name="hide_from_recents_summary">Piilota sovellus viimeksi käytettyjen sovellusten luettelosta taustasynkronoinnin jatkuessa. Voit avata sen sovellusvalikosta tai ilmoituksesta.</string>
+
+    <!-- Smart sync -->
+    <string name="smart_title">Älykäs synkronointi</string>
+    <string name="smart_summary">Synkronoi tiedostojen muuttuessa ja tarkistaa muutokset säännöllisesti. Ydin siirtyy lepotilaan, kun tehtäviä ei ole.</string>
+    <string name="smart_schedule_paused">Älykäs synkronointi keskeyttää tämän aikataulun. Palauta asetukset poistamalla toiminto käytöstä.</string>
+    <string name="smart_wifi">Tarkista muutokset, kun yhdistetään valittuun Wi-Fi-verkkoon</string>
+    <string name="smart_charging">Ohita akun vähimmäisvaraus latauksen aikana</string>
+    <string name="smart_once">Synkronoi kerran</string>
+    <string name="smart_debounce">Odotus paikallisten muutosten jälkeen (s)</string>
+    <string name="smart_idle">Joutoaika ennen lepotilaa (s)</string>
+    <string name="smart_interval">Etätarkistusten väli (min)</string>
+    <string name="smart_offline">Muiden laitteiden odotusaika (min)</string>
+    <string name="smart_battery">Akun vähimmäisvaraus (%)</string>
+    <string name="smart_restore">Palauta oletusarvot</string>
+    <string name="smart_waiting">Odotetaan käynnistysehtojen täyttymistä</string>
+    <string name="smart_low_battery">Synkronointi keskeytetty akun vähäisen varauksen vuoksi</string>
+    <string name="smart_incomplete">Synkronointi kesken</string>
+    <string name="smart_accepted">Synkronointia pyydetty</string>
+    <string name="smart_blocked">Käynnistysehdot estävät synkronoinnin</string>
+    <string name="smart_no_folders">Ei käytettävissä olevia jaettuja kansioita</string>
+    <string name="smart_sleeping">Synkronointiydin lepotilassa</string>
+    <string name="smart_running">Tarkistetaan muutoksia ja synkronoidaan</string>
 </resources>

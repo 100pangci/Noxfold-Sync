@@ -1057,4 +1057,26 @@
 
     <string name="hide_from_recents_title">最近使ったアプリから非表示</string>
     <string name="hide_from_recents_summary">最近使ったアプリの一覧からアプリを非表示にしても、バックグラウンドでの同期は継続します。ランチャーのアイコンまたは通知から開くことができます。</string>
+
+    <!-- Smart sync -->
+    <string name="smart_title">スマート同期</string>
+    <string name="smart_summary">ファイルの変更時に同期し、定期的に更新を確認します。アイドル時に同期エンジンは休止します。</string>
+    <string name="smart_schedule_paused">スマート同期の間はこのスケジュールを停止します。オフにすると元の設定に戻ります。</string>
+    <string name="smart_wifi">指定した Wi-Fi への接続時に更新を確認</string>
+    <string name="smart_charging">充電中はバッテリー残量の制限を解除</string>
+    <string name="smart_once">1 回同期</string>
+    <string name="smart_debounce">ローカル変更後の待機時間（秒）</string>
+    <string name="smart_idle">休止までのアイドル時間（秒）</string>
+    <string name="smart_interval">リモートの確認間隔（分）</string>
+    <string name="smart_offline">相手の接続を待つ時間（分）</string>
+    <string name="smart_battery">バッテリー残量の下限（%）</string>
+    <string name="smart_restore">初期値に戻す</string>
+    <string name="smart_waiting">実行条件が整うまで待機中</string>
+    <string name="smart_low_battery">バッテリー残量が少ないため同期を一時停止中</string>
+    <string name="smart_incomplete">同期は未完了です</string>
+    <string name="smart_accepted">同期をリクエストしました</string>
+    <string name="smart_blocked">実行条件を満たしていないため同期できません</string>
+    <string name="smart_no_folders">同期できる共有フォルダーがありません</string>
+    <string name="smart_sleeping">同期エンジンは休止中です</string>
+    <string name="smart_running">変更を確認して同期中</string>
 </resources>

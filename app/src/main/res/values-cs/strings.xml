@@ -1055,4 +1055,26 @@
 
     <string name="hide_from_recents_title">Skrýt z nedávných aplikací</string>
     <string name="hide_from_recents_summary">Skryje aplikaci ze seznamu nedávných úloh, zatímco synchronizace na pozadí pokračuje. Otevřít ji můžete ze spouštěče nebo z oznámení.</string>
+
+    <!-- Smart sync -->
+    <string name="smart_title">Chytrá synchronizace</string>
+    <string name="smart_summary">Synchronizuje při změně souborů a pravidelně kontroluje změny. Při nečinnosti se jádro uspí.</string>
+    <string name="smart_schedule_paused">Chytrá synchronizace pozastaví plán. Po vypnutí se tato nastavení obnoví.</string>
+    <string name="smart_wifi">Kontrolovat změny při připojení k vybraným sítím Wi-Fi</string>
+    <string name="smart_charging">Při nabíjení ignorovat minimální stav baterie</string>
+    <string name="smart_once">Synchronizovat jednou</string>
+    <string name="smart_debounce">Čekání po místních změnách (s)</string>
+    <string name="smart_idle">Nečinnost před uspáním (s)</string>
+    <string name="smart_interval">Interval vzdálené kontroly (min)</string>
+    <string name="smart_offline">Čekání na ostatní zařízení (min)</string>
+    <string name="smart_battery">Minimální stav baterie (%)</string>
+    <string name="smart_restore">Obnovit výchozí hodnoty</string>
+    <string name="smart_waiting">Čekání na podmínky spuštění</string>
+    <string name="smart_low_battery">Synchronizace pozastavena kvůli slabé baterii</string>
+    <string name="smart_incomplete">Synchronizace nedokončena</string>
+    <string name="smart_accepted">Vyžádána synchronizace</string>
+    <string name="smart_blocked">Podmínky spuštění brání synchronizaci</string>
+    <string name="smart_no_folders">Nejsou dostupné žádné sdílené složky</string>
+    <string name="smart_sleeping">Jádro synchronizace spí</string>
+    <string name="smart_running">Kontrola změn a synchronizace</string>
 </resources>

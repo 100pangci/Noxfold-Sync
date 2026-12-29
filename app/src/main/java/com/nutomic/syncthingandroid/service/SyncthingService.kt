@@ -8,8 +8,6 @@ import android.util.Log
 import com.nutomic.syncthingandroid.R
 import com.nutomic.syncthingandroid.SyncthingApp
 import com.nutomic.syncthingandroid.http.ApiClient
-import com.nutomic.syncthingandroid.model.Device
-import com.nutomic.syncthingandroid.model.Folder
 import com.nutomic.syncthingandroid.util.ConfigRouter
 import com.nutomic.syncthingandroid.util.ConfigXml
 import com.nutomic.syncthingandroid.util.PermissionUtil
@@ -19,7 +17,13 @@ import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.util.HashSet
-import java.util.concurrent.CountDownLatch
+import com.nutomic.syncthingandroid.util.JobUtils
+import android.os.SystemClock
+import android.widget.Toast
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -61,6 +65,18 @@ private const val WEB_GUI_POLL_INTERVAL = 150L
 class SyncthingService : Service() {
 
     companion object {
+        const val ACTION_SYNC_ONCE = ".SyncthingService.SYNC_ONCE"
+        const val ACTION_JOB = ".SyncthingService.JOB"
+        // Android can recreate the service while its predecessor is still joining its child.
+        private val shutdownMutex = Mutex()
+        private var current: SyncthingService? = null
+        internal fun dispatchJob(): Boolean {
+            val owner = current ?: return false
+            val monitor = owner.runConditionMonitor ?: return false
+            owner.serviceScope.launch(Dispatchers.Main) { monitor.jobFired() }
+            return true
+        }
+
         /**
          * True while a [SyncthingService] instance exists, i.e. between onCreate and
          * onDestroy. Quick settings tiles run in this process and use it to decide
@@ -197,14 +213,37 @@ class SyncthingService : Service() {
     private var config: ConfigXml? = null
     private var syncthingRunnableJob: Job? = null
 
-    /**
-     * Serializes the blocking binary lifecycle work off the main thread: startup
-     * stale-binary cleanup and shutdown kill/join both run through
-     * [runBinaryWorkSerialized]. This keeps the semantics of the previous single-thread
-     * executor - the two can never overlap and requests are served in FIFO order (the
-     * coroutine [Mutex] is fair). Continuations stay on [shutdownScope] (main thread).
-     */
-    private val shutdownMutex = Mutex()
+    private var shutdownJob: Job? = null
+    private var serial = 0L
+    private var startedAt = 0L
+    private var startup: Job? = null
+    @Volatile private var maintenanceInProgress = false
+    internal val maintenance get() = maintenanceInProgress || httpsCertManager.busy
+    internal var webVisible = false
+        set(value) {
+            if (value && !field && !coreBusy) runConditionMonitor?.smart?.manual()
+            field = value
+        }
+    internal val protectSession get() = webVisible || maintenance
+    internal val stopping get() = shutdownJob?.isCompleted == false
+    internal val coreBusy get() = currentState == State.STARTING || currentState == State.ACTIVE
+    val reasonFlow = MutableStateFlow("")
+    private var lastFeedback = -5000L
+    internal fun feedback(text: String) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastFeedback < 1500) return
+        lastFeedback = now
+        Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+    }
+
+    internal fun reasonChanged(text: String) {
+        reasonFlow.value = text
+        if (runConditionMonitor?.smart != null) notificationHandler.updatePersistentNotification(this)
+    }
+
+    internal val smartReason: String? get() = runConditionMonitor?.smart?.let {
+        if (currentState == State.DISABLED || currentState == State.ACTIVE) getString(it.reason) else null
+    }
 
     /**
      * Main-thread-only guard: true while a kill by binary name is queued or running via
@@ -299,6 +338,7 @@ class SyncthingService : Service() {
     override fun onCreate() {
         super.onCreate()
         isRunning = true
+        current = this
         val app = application as SyncthingApp
         notificationHandler = app.notificationHandler
         preferences = app.preferences
@@ -323,10 +363,14 @@ class SyncthingService : Service() {
         // api is resolved lazily because it may not exist yet at onCreate time. Keep a pending
         // set so the initial bridge reconcile cannot lose its nudge before config load.
         app.safBridge.onForwardedDirChanged = { folderPath ->
-            requestSafCoreRescan(folderPath)
+            serviceScope.launch {
+                requestSafCoreRescan(folderPath)
+                runConditionMonitor?.smart?.forwarded(folderPath)
+            }
         }
         // Install the callback before starting bridges. The first reconcile is immediate and
         // may finish before the REST API exists.
+        app.safBridge.setSmartSleeping(SmartPreferences.read(preferences).enabled)
         app.safBridge.startAll()
         preferences.registerOnSharedPreferenceChangeListener(syncthingCameraPrefListener)
     }
@@ -336,6 +380,15 @@ class SyncthingService : Service() {
      */
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Log.d(TAG, "onStartCommand")
+        val runtime = JobUtils.runtime(this)
+        if ((intent == null || intent.action == ACTION_JOB) && runtime.getBoolean(JobUtils.EXIT, false)) {
+            notificationHandler.updatePersistentNotification(this)
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        if (intent != null && intent.action != ACTION_JOB && runtime.contains(JobUtils.EXIT))
+            runtime.edit().remove(JobUtils.EXIT).apply()
+        storagePermissionGranted = PermissionUtil.haveStoragePermission(this)
         if (!storagePermissionGranted) {
             Log.e(TAG, "User revoked storage permission. Stopping service.")
             // The service may have been started with startForegroundService(); the notification
@@ -350,6 +403,14 @@ class SyncthingService : Service() {
         // and enable callback on run condition change affecting the final decision
         // to run/terminate syncthing. After initial run conditions are collected
         // the first decision is sent to [onShouldRunDecisionChanged].
+        val newMonitor = runConditionMonitor == null
+        if (newMonitor && (intent?.action == ACTION_SYNC_ONCE || intent?.action == ACTION_JOB) &&
+            !Constants.getConfigFile(this).exists()) {
+            notificationHandler.updatePersistentNotification(this)
+            feedback(getString(R.string.config_file_missing))
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         if (runConditionMonitor == null) {
             // Kotlin cannot SAM-convert method references to plain interfaces;
             // use object expressions (phase4 decision).
@@ -369,6 +430,15 @@ class SyncthingService : Service() {
         }
         notificationHandler.updatePersistentNotification(this)
 
+        if (intent?.action == ACTION_SYNC_ONCE || runtime.getBoolean(JobUtils.ONCE, false)) {
+            runtime.edit().remove(JobUtils.ONCE).apply()
+            runConditionMonitor?.requestOnce()
+            if (intent?.action == ACTION_SYNC_ONCE) return START_STICKY
+        }
+        if (intent?.action == ACTION_JOB) {
+            if (!newMonitor) runConditionMonitor?.jobFired()
+            return START_STICKY
+        }
         if (intent == null) {
             return START_STICKY
         }
@@ -414,11 +484,17 @@ class SyncthingService : Service() {
             // 2. Reset the database, syncthing native will exit after performing the reset.
             // 3. Relaunch syncthing native if it was previously running.
             Log.i(TAG, "Invoking reset of database")
+            maintenanceInProgress = true
             val resetDatabaseAndRestart = {
                 serviceScope.launch {
-                    withContext(Dispatchers.IO) {
-                        SyncthingRunnable(this@SyncthingService, SyncthingRunnable.Command.resetdatabase)
-                            .run(returnStdOut = false)
+                    try {
+                        runBinaryWorkSerialized(shutdownMutex) {
+                            SyncthingRunnable(this@SyncthingService, SyncthingRunnable.Command.resetdatabase)
+                                .run(returnStdOut = false)
+                        }
+                    } finally {
+                        maintenanceInProgress = false
+                        evaluateRunConditions()
                     }
                     if (lastDeterminedShouldRun) {
                         launchStartupTask(SyncthingRunnable.Command.main)
@@ -488,7 +564,7 @@ class SyncthingService : Service() {
      */
     private fun afterFreshServiceInstanceStart() {
         LogV("afterFreshServiceInstanceStart: Service started from scratch, SyncthingNative is going to STATE_$currentState meanwhilst ...")
-        if (currentState == State.DISABLED) {
+        if (!stopping && currentState == State.DISABLED && runConditionMonitor?.smart == null) {
             // Read and parse the config from disk.
             val configXml = ConfigXml(this)
             try {
@@ -528,7 +604,7 @@ class SyncthingService : Service() {
                 if (currentState == State.DISABLED) {
                     return
                 }
-                shutdownToState(State.DISABLED)
+                shutdownToState(State.DISABLED, allowStarting = true)
             }
         }
     }
@@ -546,118 +622,95 @@ class SyncthingService : Service() {
             }
         }
 
-        var configChanged = false
+        // Cold starts apply custom pauses on IO while loading the launch config.
+    }
 
-        // Read and parse the config from disk.
-        val configXml = ConfigXml(this)
-        try {
-            configXml.loadConfig()
-        } catch (e: ConfigXml.OpenConfigException) {
-            notificationHandler.showCrashedNotification(R.string.config_read_failed, "applyCustomRunConditions:OpenConfigException")
-            synchronized(stateLock) {
-                onServiceStateChange(State.ERROR)
+    private fun applyDiskConditions(runConditionMonitor: RunConditionMonitor): ConfigXml {
+        var changed = false
+        val xml = ConfigXml(this)
+        xml.loadConfig()
+        for (folder in xml.folders) {
+            val key = Constants.PREF_OBJECT_PREFIX_FOLDER + folder.id
+            val pause = runConditionMonitor.pauseFor(key, folder.paused, applying = true) ?: continue
+            if (folder.paused != pause) {
+                xml.setFolderPause(folder.id, pause)
+                changed = true
             }
-            stopSelf()
-            return
         }
-
-        // Check if the folders are available from config.
-        val folders: List<Folder>? = configXml.folders
-        if (folders != null) {
-            for (folder in folders) {
-                val folderPrefixAndId = Constants.PREF_OBJECT_PREFIX_FOLDER + folder.id
-                val shouldPause = runConditionMonitor.getCustomSyncConditionsPause(folderPrefixAndId)
-                if (shouldPause == null) {
-                    continue
-                }
-                LogV("applyCustomRunConditions: f(${folder.label})=${if (!shouldPause) "1" else "0"}")
-                if (folder.paused != shouldPause) {
-                    configXml.setFolderPause(folder.id, shouldPause)
-                    Log.d(TAG, "applyCustomRunConditions: f(${folder.label})=${if (!shouldPause) ">1" else ">0"}")
-                    configChanged = true
-                }
+        for (device in xml.getDevices(false)) {
+            val key = Constants.PREF_OBJECT_PREFIX_DEVICE + device.deviceID
+            val pause = runConditionMonitor.pauseFor(key, device.paused, applying = true) ?: continue
+            if (device.paused != pause) {
+                xml.setDevicePause(device.deviceID, pause)
+                changed = true
             }
-        } else {
-            Log.d(TAG, "applyCustomRunConditions: folders == null")
-            return
         }
-
-        // Check if the devices are available from config.
-        val devices: List<Device>? = configXml.getDevices(false)
-        if (devices != null) {
-            for (device in devices) {
-                val devicePrefixAndId = Constants.PREF_OBJECT_PREFIX_DEVICE + device.deviceID
-                val shouldPause = runConditionMonitor.getCustomSyncConditionsPause(devicePrefixAndId)
-                if (shouldPause == null) {
-                    continue
-                }
-                LogV("applyCustomRunConditions: d(${device.name})=${if (!shouldPause) "1" else "0"}")
-                if (device.paused != shouldPause) {
-                    configXml.setDevicePause(device.deviceID, shouldPause)
-                    Log.d(TAG, "applyCustomRunConditions: d(${device.name})=${if (!shouldPause) ">1" else ">0"}")
-                    configChanged = true
-                }
-            }
-        } else {
-            Log.d(TAG, "applyCustomRunConditions: devices == null")
-            return
-        }
-
-        if (configChanged) {
-            LogV("applyCustomRunConditions: Saving changed config ...")
-            configXml.saveChanges()
-        } else {
-            LogV("applyCustomRunConditions: No action was necessary.")
-        }
+        if (changed) check(xml.saveChanges())
+        return xml
     }
 
     /**
      * Prepares to launch the syncthing binary.
      */
     fun launchStartupTask(srCommand: SyncthingRunnable.Command) {
-        if (binaryKillPending) {
-            // A kill by binary name (shutdown or old-instance cleanup) is still in flight;
-            // spawning now could get the new binary SIGINTed by that kill.
-            shutdownScope.launch {
-                delay(SHUTDOWN_RETRY_DELAY_MS)
-                launchStartupTask(srCommand)
+        if (current !== this || coreBusy || currentState == State.ERROR || maintenanceInProgress ||
+            !configBackupManager.safeToResume) return
+        if (srCommand == SyncthingRunnable.Command.main && !lastDeterminedShouldRun) return
+        if (binaryKillPending || stopping) {
+            val token = serial
+            serviceScope.launch {
+                shutdownJob?.join()
+                if (binaryKillPending) delay(SHUTDOWN_RETRY_DELAY_MS)
+                if (token == serial) launchStartupTask(srCommand)
             }
             return
         }
-
-        synchronized(stateLock) {
-            if (currentState != State.DISABLED && currentState != State.INIT) {
-                Log.e(TAG, "launchStartupTask: Wrong state $currentState detected. Cancelling.")
-                return
-            }
-        }
-
-        val config = ConfigXml(this)
-        try {
-            config.loadConfig()
-        } catch (e: ConfigXml.OpenConfigException) {
-            notificationHandler.showCrashedNotification(R.string.config_read_failed, "launchStartupTask:OpenConfigException")
-            synchronized(stateLock) {
-                onServiceStateChange(State.ERROR)
-            }
-            stopSelf()
-            return
-        }
-        this.config = config
-
+        val token = ++serial
         onServiceStateChange(State.STARTING)
+        startup = serviceScope.launch(Dispatchers.Main) {
+            // Initial decision can be issued from inside the monitor's constructor.
+            val monitor = runConditionMonitor
+            val loaded = try {
+                runBinaryWorkSerialized(shutdownMutex) {
+                    if (RootAccess.appStorageOwnedByRoot(this@SyncthingService)) {
+                        check(RootAccess.handBackStorage(this@SyncthingService))
+                    }
+                    if (monitor != null) applyDiskConditions(monitor) else ConfigXml(this@SyncthingService).also { it.loadConfig() }
+                }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                if (token == serial) startupFailed()
+                return@launch
+            }
+            if (token != serial || currentState != State.STARTING) return@launch
+            startPrepared(srCommand, loaded, token)
+        }
+    }
 
+    private fun startupFailed() {
+        val smart = runConditionMonitor?.smart
+        if (smart?.active == true) smart.finish(SmartPolicy.Result.FAILED)
+        else {
+            notificationHandler.showCrashedNotification(R.string.config_read_failed, "startup")
+            onServiceStateChange(State.ERROR)
+            stopSelf()
+        }
+    }
+
+    private fun startPrepared(srCommand: SyncthingRunnable.Command, config: ConfigXml, token: Long) {
+        this.config = config
         if (api == null) {
             api = RestApi(
                 this, config.webGuiUrl, config.apiKey,
-                { onApiAvailable() },
-                { onServiceStateChange(currentState) },
+                { if (serial == token) onApiAvailable() },
+                { if (serial == token) onServiceStateChange(currentState) },
                 runAsRoot = AppPrefs.getLastCoreRunAsRoot(preferences),
                 onConfirmedLocalDiscoveryChanged = { enabled ->
-                    syncthingRunnable?.updateLocalDiscovery(enabled)
+                    if (serial == token) syncthingRunnable?.updateLocalDiscovery(enabled)
                 },
             )
-            Log.i(TAG, "Web GUI will be available at ${config.webGuiUrl}")
+            api?.smartMonitoring = runConditionMonitor?.smart?.active == true
         }
 
         // Check syncthingRunnable lifecycle and create singleton.
@@ -667,6 +720,21 @@ class SyncthingService : Service() {
         }
         val localDiscovery = runCatching { config.getOptions().localAnnounceEnabled }.getOrDefault(true)
         val runnable = SyncthingRunnable(this, srCommand, localDiscovery)
+        runnable.onCoreExit = { restart ->
+            serviceScope.launch {
+                if (serial == token && syncthingRunnable === runnable && !runnable.plannedShutdown) {
+                    if (restart) shutdownToState(State.INIT, allowStarting = true) {
+                        launchStartupTask(SyncthingRunnable.Command.main)
+                    } else {
+                        val smart = runConditionMonitor?.smart
+                        if (smart?.active == true) smart.finish(SmartPolicy.Result.FAILED)
+                        else shutdownToState(State.DISABLED, allowStarting = true) {
+                            httpsCertManager.verifyDeferredCertificate(State.ERROR)
+                        }
+                    }
+                }
+            }
+        }
         syncthingRunnable = runnable
 
         // End any still-running old instance (eg left over from an in-place app upgrade)
@@ -674,31 +742,19 @@ class SyncthingService : Service() {
         // cleanup kills by process name, so spawning must wait for it to complete.
         binaryKillPending = true
         shutdownScope.launch {
-            val portOccupied = runBinaryWorkSerialized(shutdownMutex) {
-                // Safety net for starts after a root-mode session (e.g. the app process was
-                // killed while the root-uid core was up): config and key material are root-owned
-                // with explicit 0600 modes and must be handed back to the app UID before the
-                // config is parsed further below. Runs on the IO dispatcher - the recursive
-                // chown and a possible first su spawn (Magisk dialog) must never run on the
-                // main thread. Detected via the config file's actual owner - not the launch
-                // marker, which a failed non-root launch would have reset. Marker is
-                // intentionally kept: killStaleBinary still needs root to stop an orphaned
-                // root core; the non-root launch path clears it.
-                if (RootAccess.appStorageOwnedByRoot(this@SyncthingService)) {
-                    Log.i(TAG, "Previous core ran as root; returning app storage to app ownership")
-                    RootAccess.handBackStorage(this@SyncthingService)
+            val portOccupied = try {
+                runBinaryWorkSerialized(shutdownMutex) {
+                    killStaleBinary()
+                    // A surviving root core may not be visible to ps. Never spawn over a live port.
+                    Util.isTcpPortListening(config.webGuiBindPort)
                 }
-                killStaleBinary()
-                // Probe the WebUI port AFTER the stale-binary kill: a loopback TCP connect is
-                // a network op and must not run on the main thread, and only now do we know
-                // whether the kill actually freed the port. A root-uid core survives an app
-                // force-stop and ps-based matching does not always find it, so the kill above
-                // can be a no-op even with a stale instance still bound to our port - spawning
-                // into it would just exit with code 1 ("another instance may be already running").
-                Util.isTcpPortListening(config.webGuiBindPort)
+            } catch (_: Exception) {
+                if (serial == token) startupFailed()
+                return@launch
+            } finally {
+                if (serial == token) binaryKillPending = false
             }
-            binaryKillPending = false
-            if (syncthingRunnable == null) {
+            if (token != serial || syncthingRunnable !== runnable) {
                 // shutdownToState ran while the cleanup was in flight and consumed the
                 // pending runnable - the startup was aborted, do not spawn.
                 Log.i(TAG, "launchStartupTask: Startup aborted, binary was shut down in the meantime.")
@@ -709,16 +765,9 @@ class SyncthingService : Service() {
                 return@launch
             }
             portBusyRetryCount = 0
+            if (runnable.plannedShutdown || current !== this@SyncthingService) return@launch
             startBinary(runnable, config)
         }
-    }
-
-    /**
-     * [launchStartupTask] from a background thread (e.g. config restore): hops to the
-     * main thread first, because the startup path touches main-thread-only state.
-     */
-    internal fun launchStartupTaskOnMainThread(srCommand: SyncthingRunnable.Command) {
-        serviceScope.launch { launchStartupTask(srCommand) }
     }
 
     /**
@@ -737,6 +786,10 @@ class SyncthingService : Service() {
                 "(stale root core?). Retry $portBusyRetryCount/$MAX_PORT_BUSY_RETRIES")
         notificationHandler.showCrashedNotification(R.string.webui_tcp_port_unavailable, port.toString())
         if (portBusyRetryCount >= MAX_PORT_BUSY_RETRIES) {
+            if (runConditionMonitor?.smart?.active == true) {
+                startupFailed()
+                return
+            }
             synchronized(stateLock) {
                 onServiceStateChange(State.ERROR)
             }
@@ -756,13 +809,14 @@ class SyncthingService : Service() {
      * or the service was destroyed, the core is no longer running and the next natural
      * start picks up the new settings - the retry is dropped.
      */
-    private fun scheduleRestartRetry(attempt: Int = 0) {
+    private fun scheduleRestartRetry(attempt: Int = 0, token: Long = serial) {
         if (attempt >= MAX_RESTART_RETRIES) {
             Log.w(TAG, "scheduleRestartRetry: Giving up after $attempt retries in state $currentState")
             return
         }
         serviceScope.launch {
             delay(SHUTDOWN_RETRY_DELAY_MS)
+            if (token != serial) return@launch
             when (currentState) {
                 State.ACTIVE -> shutdownToState(State.INIT) {
                     launchStartupTask(SyncthingRunnable.Command.main)
@@ -778,12 +832,15 @@ class SyncthingService : Service() {
         // Run the syncthing binary on the IO dispatcher. shutdownScope (not serviceScope):
         // the job must survive serviceScope.cancel() in onDestroy so the shutdown path can
         // still join it after killing the process.
+        startedAt = SystemClock.elapsedRealtime()
+        Log.i("SmartSync", "start gen=${runConditionMonitor?.smart?.generation ?: 0}")
         syncthingRunnableJob = shutdownScope.launch(Dispatchers.IO) {
             try {
                 runnable.execute(returnStdOut = false)
             } catch (e: SyncthingRunnable.ExecutableNotFoundException) {
                 Log.e(TAG, "syncthingRunnable: Uncaught exception [ExecutableNotFoundException]", e)
                 withContext(Dispatchers.Main.immediate) {
+                    if (syncthingRunnable === runnable) startupFailed()
                     notificationHandler.showCrashedNotification(
                         R.string.executable_not_found,
                         Constants.FILENAME_SYNCTHING_BINARY
@@ -813,7 +870,7 @@ class SyncthingService : Service() {
                 pollWebGuiUntilAvailable(
                     fetch = { pollClient.get("") },
                     webGuiUrl = config.webGuiUrl.toString(),
-                    onAvailable = { api?.readConfigFromRestApi() },
+                    onAvailable = { if (syncthingRunnable === runnable) api?.readConfigFromRestApi() },
                 )
             }
         }
@@ -839,6 +896,9 @@ class SyncthingService : Service() {
             onServiceStateChange(State.ACTIVE)
         }
 
+        Log.i("SmartSync", "ready ms=${SystemClock.elapsedRealtime() - startedAt}")
+        runConditionMonitor?.smart?.ready(restApi)
+        runConditionMonitor?.let { restApi.applyCustomRunConditions(it) }
         if (eventPoller == null) {
             eventPoller = EventPoller(this, restApi).also { it.start() }
         }
@@ -885,6 +945,7 @@ class SyncthingService : Service() {
      */
     override fun onDestroy() {
         Log.d(TAG, "onDestroy")
+        if (current === this) current = null
         isRunning = false
         preferences.unregisterOnSharedPreferenceChangeListener(syncthingCameraPrefListener)
         val safBridge = (application as SyncthingApp).safBridge
@@ -902,7 +963,7 @@ class SyncthingService : Service() {
             // are in State.INIT requiring an immediate shutdown of this service class.
             Log.i(TAG, "Shutting down syncthing binary due to missing storage permission.")
         }
-        shutdownToState(State.DISABLED)
+        shutdownToState(State.DISABLED, allowStarting = true)
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -938,74 +999,89 @@ class SyncthingService : Service() {
      * thread.
      */
     fun shutdownToState(newState: State, allowStarting: Boolean = false, onShutdownComplete: (() -> Unit)? = null) {
-        if (currentState == State.STARTING && !allowStarting) {
-            Log.w(TAG, "Deferring shutdown until State.STARTING was left")
+        val existing = shutdownJob
+        if (existing != null && !existing.isCompleted) {
             shutdownScope.launch {
-                delay(SHUTDOWN_RETRY_DELAY_MS)
-                shutdownToState(newState, allowStarting, onShutdownComplete)
+                existing.join()
+                if (currentState != State.ERROR) onShutdownComplete?.invoke()
             }
             return
         }
-
-        prepareShutdown(newState)
-
+        val previous = serial
+        if (currentState == State.STARTING && !allowStarting) {
+            shutdownScope.launch {
+                withTimeoutOrNull(30_000L) {
+                    while (serial == previous && currentState == State.STARTING) delay(SHUTDOWN_RETRY_DELAY_MS)
+                }
+                if (serial == previous) shutdownToState(newState, true, onShutdownComplete)
+            }
+            return
+        }
+        val token = ++serial
+        startup?.cancel()
         val runnable = syncthingRunnable
         val runnableJob = syncthingRunnableJob
+        val retiring = api
+        runnable?.markPlannedShutdown()
+        prepareShutdown(newState)
         syncthingRunnable = null
         syncthingRunnableJob = null
-
-        if (runnable == null) {
-            // Match the previous Handler.post(): queue the completion for the next main
-            // loop turn instead of running it inline. Dispatchers.Main (not Main.immediate)
-            // always enqueues, even when called from the main thread.
+        if (runnable == null && !binaryKillPending && startup == null) {
             onShutdownComplete?.let { complete ->
-                shutdownScope.launch(Dispatchers.Main) { complete() }
+                shutdownScope.launch(Dispatchers.Main) { if (serial == token) complete() }
             }
             return
         }
-
+        val starting = startup
+        startup = null
         binaryKillPending = true
-        shutdownScope.launch {
-            runBinaryWorkSerialized(shutdownMutex) {
-                killBinaryAndAwaitExit(runnable, runnableJob)
+        shutdownJob = shutdownScope.launch {
+            val exited = try {
+                starting?.join()
+                runBinaryWorkSerialized(shutdownMutex) {
+                    retiring?.awaitShutdown()
+                    if (runnable != null) killBinaryAndAwaitExit(runnable, runnableJob)
+                    if (AppPrefs.getLastCoreRunAsRoot(preferences) && RootAccess.appStorageOwnedByRoot(this@SyncthingService))
+                        RootAccess.handBackStorage(this@SyncthingService)
+                    true
+                }
+            } catch (_: Exception) {
+                Log.e(TAG, "Could not verify native exit")
+                false
+            } finally {
+                binaryKillPending = false
             }
-            binaryKillPending = false
+            if (serial != token || current !== this@SyncthingService) return@launch
+            if (!exited) {
+                onServiceStateChange(State.ERROR)
+                runnableJob?.invokeOnCompletion {
+                    serviceScope.launch {
+                        if (serial == token) {
+                            onServiceStateChange(State.DISABLED)
+                            runConditionMonitor?.tick()
+                        }
+                    }
+                }
+                return@launch
+            }
+            if (newState == State.DISABLED && SmartPreferences.read(preferences).enabled)
+                (application as SyncthingApp).safBridge.setSmartSleeping(true)
             onShutdownComplete?.invoke()
+            serviceScope.launch(Dispatchers.Main) { runConditionMonitor?.tick() }
         }
     }
 
-    /**
-     * Synchronous shutdown variant for callers that must continue only after the binary has
-     * exited (eg config backup on a background thread). Blocks the calling thread, so it
-     * must never be called from the main thread - use [shutdownToState] there.
-     */
-    fun shutdownToStateBlocking(newState: State) {
-        if (currentState == State.STARTING) {
-            Log.w(TAG, "Deferring shutdown until State.STARTING was left")
-            shutdownScope.launch {
-                delay(SHUTDOWN_RETRY_DELAY_MS)
-                shutdownToStateBlocking(newState)
-            }
-            return
+    /** Backup callers run on IO. Always wait for the same serialized stop as the UI. */
+    fun shutdownToStateBlocking(newState: State) = runBlocking {
+        val done = CompletableDeferred<Unit>()
+        withContext(Dispatchers.Main) {
+            shutdownToState(newState, allowStarting = true) { done.complete(Unit) }
         }
-
-        prepareShutdown(newState)
-
-        val runnable = syncthingRunnable ?: return
-        val runnableJob = syncthingRunnableJob
-        syncthingRunnable = null
-        syncthingRunnableJob = null
-
-        // Mark BEFORE the kill so the runnable's exit watcher sees the flag as soon as
-        // waitFor returns: a graceful shutdown exceeding the kill grace period gets
-        // escalated to SIGKILL by our own killProcess, and the resulting exit 137 must
-        // not be reported as a crash.
-        runnable.markPlannedShutdown()
-        killStaleBinary()
-        runnableJob?.let { awaitJobBlocking(it) }
+        check(withTimeoutOrNull(90_000L) { done.await(); true } == true)
     }
 
     private fun prepareShutdown(newState: State) {
+        runConditionMonitor?.smart?.retired()
         synchronized(stateLock) {
             onServiceStateChange(newState)
         }
@@ -1034,28 +1110,21 @@ class SyncthingService : Service() {
         // escalated to SIGKILL by our own killProcess, and the resulting exit 137 must
         // not be reported as a crash.
         runnable.markPlannedShutdown()
-        killStaleBinary()
-        runnableJob?.let { job ->
-            LogV("Waiting for syncthingRunnable to finish after killProcess(Syncthing) ...")
-            job.join()
-            Log.d(TAG, "Finished syncthingRunnable.")
+        if (runnableJob == null) return
+        if (withTimeoutOrNull(5_000L) { runnableJob.join(); true } == true) return
+        repeat(2) {
+            killStaleBinary()
+            if (withTimeoutOrNull(15_000L) { runnableJob.join(); true } == true) return
         }
+        error("Native process did not exit")
     }
 
-    /**
-     * Blocks until [job] completes. Only used by the background-thread
-     * [shutdownToStateBlocking] contract; main-thread callers use [shutdownToState].
-     */
-    private fun awaitJobBlocking(job: Job) {
-        val latch = CountDownLatch(1)
-        job.invokeOnCompletion { latch.countDown() }
-        try {
-            LogV("Waiting for syncthingRunnable to finish after killProcess(Syncthing) ...")
-            latch.await()
-            Log.d(TAG, "Finished syncthingRunnable.")
-        } catch (e: InterruptedException) {
-            Thread.currentThread().interrupt()
-            Log.w(TAG, "Waiting for syncthingRunnable interrupted")
+    /** A reclaimed root session may have left config.xml unreadable before preflight. */
+    internal suspend fun recoverSmartStorage() {
+        if (!AppPrefs.getLastCoreRunAsRoot(preferences) || !RootAccess.appStorageOwnedByRoot(this)) return
+        runBinaryWorkSerialized(shutdownMutex) {
+            killStaleBinary()
+            check(RootAccess.handBackStorage(this@SyncthingService))
         }
     }
 
@@ -1158,7 +1227,7 @@ class SyncthingService : Service() {
      * Exports the local config and keys to [Constants.EXPORT_PATH].
      */
     fun exportConfig(): Boolean {
-        return configBackupManager.exportConfig()
+        return maintain(false) { configBackupManager.exportConfig() }
     }
 
     /**
@@ -1172,7 +1241,36 @@ class SyncthingService : Service() {
             Log.w(TAG, "Config import deferred until HTTPS certificate verification finishes")
             return false
         }
-        return configBackupManager.importConfig()
+        return maintain(true) { configBackupManager.importConfig() }
+    }
+
+    private fun maintain(importing: Boolean, action: () -> Boolean): Boolean {
+        synchronized(stateLock) {
+            if (maintenance) return false
+            maintenanceInProgress = true
+        }
+        var success = false
+        return try {
+            if (stopping) shutdownToStateBlocking(State.DISABLED)
+            if (importing) runBlocking {
+                withContext(Dispatchers.Main.immediate) { runConditionMonitor?.smart?.pauseForImport() }
+            }
+            action().also { success = it }
+        } finally {
+            serviceScope.launch {
+                maintenanceInProgress = false
+                if (!configBackupManager.safeToResume) {
+                    onServiceStateChange(State.ERROR)
+                    return@launch
+                }
+                if (importing && success) {
+                    synchronized(pendingSafRescans) { pendingSafRescans.clear() }
+                    runConditionMonitor?.imported()
+                } else evaluateRunConditions()
+                if (lastDeterminedShouldRun && !coreBusy)
+                    launchStartupTask(SyncthingRunnable.Command.main)
+            }
+        }
     }
 
     fun replaceHttpsCertificate(

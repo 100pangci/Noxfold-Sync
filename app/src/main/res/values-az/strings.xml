@@ -1087,4 +1087,26 @@
 
     <string name="hide_from_recents_title">Son tətbiqlərdə gizlət</string>
     <string name="hide_from_recents_summary">Arxa planda sinxronizasiya davam edərkən tətbiqi son tapşırıqlar siyahısından gizlədin. Tətbiqi başlatma ekranından və ya bildirişdən aça bilərsiniz.</string>
+
+    <!-- Smart sync -->
+    <string name="smart_title">Ağıllı sinxronizasiya</string>
+    <string name="smart_summary">Fayllar dəyişəndə sinxronlaşdırır və vaxtaşırı yenilikləri yoxlayır. Boşdaykən mühərrik yuxuya gedir.</string>
+    <string name="smart_schedule_paused">Ağıllı sinxronizasiya bu cədvəli dayandırır. Parametrləri bərpa etmək üçün onu söndürün.</string>
+    <string name="smart_wifi">Seçilmiş Wi-Fi şəbəkələrinə qoşulanda dəyişiklikləri yoxla</string>
+    <string name="smart_charging">Şarj zamanı minimum batareya səviyyəsini nəzərə alma</string>
+    <string name="smart_once">Bir dəfə sinxronlaşdır</string>
+    <string name="smart_debounce">Yerli dəyişikliklərdən sonra gözləmə (san)</string>
+    <string name="smart_idle">Yuxudan əvvəl boş vaxt (san)</string>
+    <string name="smart_interval">Uzaqdan yoxlama aralığı (dəq)</string>
+    <string name="smart_offline">Digər cihazları gözləmə (dəq)</string>
+    <string name="smart_battery">Minimum batareya səviyyəsi (%)</string>
+    <string name="smart_restore">Standart dəyərləri bərpa et</string>
+    <string name="smart_waiting">İşə salınma şərtləri gözlənilir</string>
+    <string name="smart_low_battery">Batareya zəif olduğundan sinxronizasiya dayandırılıb</string>
+    <string name="smart_incomplete">Sinxronizasiya tamamlanmayıb</string>
+    <string name="smart_accepted">Sinxronizasiya tələb edildi</string>
+    <string name="smart_blocked">İşə salınma şərtləri sinxronizasiyaya imkan vermir</string>
+    <string name="smart_no_folders">Əlçatan paylaşılan qovluq yoxdur</string>
+    <string name="smart_sleeping">Sinxronizasiya mühərriki yuxudadır</string>
+    <string name="smart_running">Dəyişikliklər yoxlanılır və sinxronlaşdırılır</string>
 </resources>

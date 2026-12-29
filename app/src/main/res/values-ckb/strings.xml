@@ -1067,4 +1067,26 @@
 
     <string name="hide_from_recents_title">شاردنەوە لە ئەپەکانی ئەم دواییە</string>
     <string name="hide_from_recents_summary">ئەپەکە لە لیستی ئەرکەکانی ئەم دواییە بشارەوە، لە کاتێکدا هاوکاتکردن لە پاشبنەما بەردەوامە. دەتوانیت لە دەستپێکەری ئەپەکان یان ئاگادارکردنەوەکە بیکەیتەوە.</string>
+
+    <!-- Smart sync -->
+    <string name="smart_title">هاوکاتکردنی زیرەک</string>
+    <string name="smart_summary">کاتێک پەڕگەکان دەگۆڕێن هاوکاتیان دەکات و بەردەوام پشکنین دەکات. بزوێنەرەکە لە کاتی بێکاریدا دەخەوێت.</string>
+    <string name="smart_schedule_paused">هاوکاتکردنی زیرەک ئەم خشتەیە ڕادەگرێت. بۆ گەڕاندنەوەی ئەم ڕێکخستنانە بیکوژێنەوە.</string>
+    <string name="smart_wifi">پشکنینی گۆڕانکاری لە کاتی پەیوەستن بە تۆڕە هەڵبژێردراوەکانی Wi-Fi</string>
+    <string name="smart_charging">لە کاتی شەحنکردندا پشتگوێخستنی کەمترین ئاستی پاتری</string>
+    <string name="smart_once">یەک جار هاوکات بکە</string>
+    <string name="smart_debounce">چاوەڕوانی دوای گۆڕانکاریی ناوخۆیی (چرکە)</string>
+    <string name="smart_idle">بێکاری پێش خەوتن (چرکە)</string>
+    <string name="smart_interval">ماوەی نێوان پشکنینە دوورەکان (خولەک)</string>
+    <string name="smart_offline">چاوەڕوانی ئامێرەکانی تر (خولەک)</string>
+    <string name="smart_battery">کەمترین ئاستی پاتری (٪)</string>
+    <string name="smart_restore">گەڕاندنەوەی بەها بنەڕەتییەکان</string>
+    <string name="smart_waiting">چاوەڕوانی مەرجەکانی کارکردن</string>
+    <string name="smart_low_battery">هاوکاتکردن بەهۆی کەمی شەحنی پاتری ڕاگیرا</string>
+    <string name="smart_incomplete">هاوکاتکردن تەواو نەبوو</string>
+    <string name="smart_accepted">داوای هاوکاتکردن کرا</string>
+    <string name="smart_blocked">مەرجەکانی کارکردن ڕێگە بە هاوکاتکردن نادەن</string>
+    <string name="smart_no_folders">هیچ بوخچەیەکی هاوبەش بەردەست نییە</string>
+    <string name="smart_sleeping">بزوێنەری هاوکاتکردن لە خەودایە</string>
+    <string name="smart_running">پشکنینی گۆڕانکاری و هاوکاتکردن</string>
 </resources>

@@ -101,7 +101,9 @@ class EventPoller(
 
     private suspend fun pollLoop() {
         // Restore the last event id if the poller may have been restarted.
-        if (lastEventId == 0L) {
+        // Persisted event ids belong to the previous core. Even when its id is lower
+        // than the new high-water mark we need this session's initial scan transitions.
+        if (lastEventId == 0L && !restApi.smartMonitoring) {
             lastEventId = preferences.getLong(Constants.PREF_EVENT_PROCESSOR_LAST_SYNC_ID, 0)
         }
         while (coroutineContext.isActive) {
@@ -149,7 +151,7 @@ class EventPoller(
             }
 
             override fun onEvent(event: Event, json: JsonElement) {
-                onEvent(event, json)
+                if (continuation.isActive) onEvent(event, json)
             }
 
             override fun onDone(lastId: Long) {
@@ -166,6 +168,7 @@ class EventPoller(
      * Performs the actual event handling.
      */
     fun onEvent(event: Event, json: JsonElement) {
+        if (restApi.smartMonitoring) restApi.recordSmartEvent(event)
         when (event.type) {
             "ConfigSaved" -> {
                 logV("Forwarding ConfigSaved event to RestApi to get the updated config.")
@@ -229,6 +232,7 @@ class EventPoller(
                     event.data?.string("to")
             )
             "DeviceDiscovered",
+            "ClusterConfigReceived",
             "DownloadProgress",
             "FolderScanProgress",
             "FolderWatchStateChanged",
@@ -445,6 +449,9 @@ class EventPoller(
             Log.e(TAG, "onLocalIndexUpdated: filenames == null")
             return
         }
+        if (folderId != null && restApi.smartMonitoring) {
+            restApi.onSmartIndexed?.invoke(folderId, filenames)
+        }
         for (i in filenames.indices) {
             val filename = (filenames[i] as? JsonPrimitive)?.contentOrNull.orEmpty()
             if (filename.isNotEmpty()) {
@@ -481,11 +488,12 @@ class EventPoller(
     }
 
     private fun shortenedFileAndFolder(path: String): String {
-        val segments = path.split(File.separator.toRegex()).dropLastWhile { it.isEmpty() }.toTypedArray()
+        // The Android core reports slash-separated paths even in Windows-hosted tests.
+        val segments = path.trimEnd('/').split('/')
         return if (segments.size < 2) {
             path
         } else {
-            segments[segments.size - 2] + File.separator + segments[segments.size - 1]
+            segments[segments.size - 2] + "/" + segments.last()
         }
     }
 

@@ -14,6 +14,28 @@ import org.junit.Test
 class AtomicFileCopyTest {
 
     @Test
+    fun directorySwapNeverDiscardsVersionHistory() {
+        val root = Files.createTempDirectory("atomic-copy-versions").toFile()
+        try {
+            val node = File(root, "node")
+            val history = File(node, ".stversions/item").apply {
+                parentFile!!.mkdirs()
+                writeText("archived")
+            }
+            assertFalse(
+                AtomicFileCopy.copy(
+                    openInput = { "new".byteInputStream() }, target = node, expectedSize = 3,
+                    expectedTargetKnown = true, expectedTarget = SafBridge.NodeInfo(isDir = true),
+                    backupDir = File(root, "backup"),
+                )
+            )
+            assertEquals("archived", history.readText())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun failedOpenCopyLengthCheckAndReplaceKeepOldTarget() {
         val root = Files.createTempDirectory("atomic-copy-test").toFile()
         try {

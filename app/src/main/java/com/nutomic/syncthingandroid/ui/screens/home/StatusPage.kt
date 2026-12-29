@@ -22,6 +22,7 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -81,6 +82,14 @@ fun StatusPage(
         )
     }
 
+    DisposableEffect(preferences) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
+            if (key == Constants.PREF_BTNSTATE_FORCE_START_STOP)
+                forceStartStopState = prefs.getInt(key, Constants.BTNSTATE_NO_FORCE_START_STOP)
+        }
+        preferences.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
     var ramUsage by remember { mutableStateOf("") }
     var download by remember { mutableStateOf("") }
     var upload by remember { mutableStateOf("") }
@@ -92,9 +101,9 @@ fun StatusPage(
     val totalSyncCompletion = api?.totalSyncCompletion?.collectAsStateWithLifecycle()?.value ?: -1
 
     LaunchedEffect(serviceState, visible) {
-        if (!visible) return@LaunchedEffect
+        if (!visible || serviceState != SyncthingService.State.ACTIVE || api == null) return@LaunchedEffect
         while (isActive) {
-            if (serviceState == SyncthingService.State.ACTIVE && api != null && api.isConfigLoaded) {
+            if (api.isConfigLoaded) {
                 try {
                     api.getRemoteDeviceStatus("")
 
@@ -173,7 +182,7 @@ fun StatusPage(
                     )
                 }
                 if (serviceState == SyncthingService.State.ACTIVE || serviceState == SyncthingService.State.DISABLED) {
-                    val explanation = service?.runDecisionExplanation?.trim()?.replace("\n", "\n- ") ?: ""
+                    val explanation = service?.reasonFlow?.collectAsStateWithLifecycle()?.value?.trim()?.replace("\n", "\n- ") ?: ""
                     Text(
                         text = stringResource(R.string.reason),
                         style = MaterialTheme.typography.labelLarge,

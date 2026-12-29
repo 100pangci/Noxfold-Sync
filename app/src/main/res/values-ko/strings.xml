@@ -1055,4 +1055,26 @@
 
     <string name="hide_from_recents_title">최근 앱에서 숨기기</string>
     <string name="hide_from_recents_summary">백그라운드 동기화는 계속 진행하면서 최근 앱 목록에서 앱을 숨깁니다. 런처 또는 알림에서 앱을 열 수 있습니다.</string>
+
+    <!-- Smart sync -->
+    <string name="smart_title">스마트 동기화</string>
+    <string name="smart_summary">파일 변경 시 동기화하고 주기적으로 업데이트를 확인합니다. 유휴 상태가 되면 동기화 엔진이 절전 모드로 전환됩니다.</string>
+    <string name="smart_schedule_paused">스마트 동기화를 사용하는 동안 일정이 일시중지됩니다. 끄면 기존 설정이 복원됩니다.</string>
+    <string name="smart_wifi">선택한 Wi-Fi에 연결할 때 변경 사항 확인</string>
+    <string name="smart_charging">충전 중 최소 배터리 잔량 제한 해제</string>
+    <string name="smart_once">한 번 동기화</string>
+    <string name="smart_debounce">로컬 변경 후 대기 시간(초)</string>
+    <string name="smart_idle">절전 전 유휴 시간(초)</string>
+    <string name="smart_interval">원격 확인 간격(분)</string>
+    <string name="smart_offline">상대 기기 대기 시간(분)</string>
+    <string name="smart_battery">최소 배터리 잔량(%)</string>
+    <string name="smart_restore">기본값 복원</string>
+    <string name="smart_waiting">실행 조건 대기 중</string>
+    <string name="smart_low_battery">배터리 부족으로 동기화 일시중지</string>
+    <string name="smart_incomplete">동기화 미완료</string>
+    <string name="smart_accepted">동기화 요청됨</string>
+    <string name="smart_blocked">실행 조건이 충족되지 않아 동기화할 수 없음</string>
+    <string name="smart_no_folders">사용 가능한 공유 폴더 없음</string>
+    <string name="smart_sleeping">동기화 엔진 절전 중</string>
+    <string name="smart_running">변경 사항 확인 및 동기화 중</string>
 </resources>

@@ -56,6 +56,8 @@ class AppConfigReceiver : BroadcastReceiver() {
     private fun startServiceFromBroadcast(context: Context) {
         try {
             BootReceiver.startServiceCompat(context)
+        } catch (_: SecurityException) {
+            Log.w(TAG, "Broadcast start deferred")
         } catch (e: IllegalStateException) {
             Log.w(TAG, "Failed to start SyncthingService from broadcast", e)
         }

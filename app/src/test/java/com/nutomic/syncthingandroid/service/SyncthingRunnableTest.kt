@@ -74,7 +74,21 @@ class SyncthingRunnableTest {
         binary.setExecutable(true)
     }
 
-    private fun newRunnable(command: Command): SyncthingRunnable = SyncthingRunnable(context, command)
+    // Windows cannot execute a shebang directly. Run the exact same script and arguments
+    // through Git for Windows, preserving ProcessBuilder, real streams and exit codes.
+    private val interpreter by lazy {
+        if (File.separatorChar == '\\') {
+            val candidates = System.getenv("PATH").orEmpty().split(File.pathSeparatorChar)
+                .map { File(it, "git.exe") }.filter { it.isFile }
+                .mapNotNull { it.absoluteFile.parentFile?.parentFile?.resolve("bin/sh.exe") } +
+                File(System.getenv("ProgramFiles"), "Git/bin/sh.exe")
+            listOf(candidates.firstOrNull { it.isFile }?.absolutePath
+                ?: error("SyncthingRunnableTest requires Git for Windows with bin/sh.exe"))
+        } else emptyList()
+    }
+
+    private fun newRunnable(command: Command): SyncthingRunnable =
+        SyncthingRunnable(context, command, appCommandPrefix = interpreter)
 
     private fun nextStartedService(): Intent? = shadowOf(context as Application).nextStartedService
 

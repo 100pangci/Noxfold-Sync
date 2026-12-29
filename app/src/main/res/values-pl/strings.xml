@@ -1055,4 +1055,26 @@
 
     <string name="hide_from_recents_title">Ukryj w ostatnich aplikacjach</string>
     <string name="hide_from_recents_summary">Ukrywa aplikację na liście ostatnich zadań, nie przerywając synchronizacji w tle. Można ją otworzyć za pomocą programu uruchamiającego lub powiadomienia.</string>
+
+    <!-- Smart sync -->
+    <string name="smart_title">Inteligentna synchronizacja</string>
+    <string name="smart_summary">Synchronizuje po zmianie plików i co jakiś czas sprawdza zmiany. Silnik zasypia podczas bezczynności.</string>
+    <string name="smart_schedule_paused">Inteligentna synchronizacja wstrzymuje harmonogram. Wyłącz ją, aby przywrócić te ustawienia.</string>
+    <string name="smart_wifi">Sprawdź zmiany po połączeniu z wybranymi sieciami Wi-Fi</string>
+    <string name="smart_charging">Ignoruj minimalny poziom baterii podczas ładowania</string>
+    <string name="smart_once">Synchronizuj raz</string>
+    <string name="smart_debounce">Czas po zmianach lokalnych (s)</string>
+    <string name="smart_idle">Bezczynność przed uśpieniem (s)</string>
+    <string name="smart_interval">Odstęp między zdalnymi kontrolami (min)</string>
+    <string name="smart_offline">Oczekiwanie na inne urządzenia (min)</string>
+    <string name="smart_battery">Minimalny poziom baterii (%)</string>
+    <string name="smart_restore">Przywróć wartości domyślne</string>
+    <string name="smart_waiting">Oczekiwanie na warunki uruchomienia</string>
+    <string name="smart_low_battery">Synchronizacja wstrzymana z powodu niskiego poziomu baterii</string>
+    <string name="smart_incomplete">Synchronizacja nieukończona</string>
+    <string name="smart_accepted">Zgłoszono synchronizację</string>
+    <string name="smart_blocked">Warunki uruchomienia uniemożliwiają synchronizację</string>
+    <string name="smart_no_folders">Brak dostępnych folderów udostępnionych</string>
+    <string name="smart_sleeping">Silnik synchronizacji uśpiony</string>
+    <string name="smart_running">Sprawdzanie zmian i synchronizacja</string>
 </resources>

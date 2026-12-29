@@ -155,6 +155,6 @@ internal object AtomicFileCopy {
 
     private fun containsOnlyInternalEntries(directory: File): Boolean {
         val children = directory.listFiles() ?: return false
-        return children.all { isSyncthingInternalName(it.name) }
+        return children.all { isDisposableBridgeMetadata(it.name) }
     }
 }

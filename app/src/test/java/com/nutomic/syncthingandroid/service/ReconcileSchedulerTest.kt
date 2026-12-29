@@ -7,6 +7,7 @@ import android.os.FileObserver
 
 import java.io.File
 
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceTimeBy
@@ -14,6 +15,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -91,6 +93,61 @@ class ReconcileSchedulerTest {
         runCurrent()
         assertEquals(listOf(true, true), calls)
         scheduler.stop()
+    }
+
+    @Test
+    fun sleep_cancelsPeriodicFallback_butKeepsOneWorkerForHintsAndBarriers() = runTest {
+        val calls = mutableListOf<Boolean>()
+        val scheduler = ReconcileScheduler(
+            scope = this,
+            debounceMs = 100,
+            fullIntervalMs = 10_000,
+            reconcile = { full -> calls += full; delay(50) },
+            onFailure = { throw AssertionError(it) },
+            sleepingDebounceMs = 500,
+        )
+        scheduler.start(sleeping = true)
+        advanceTimeBy(86_400_000)
+        assertTrue(calls.isEmpty())
+        repeat(1_000) { scheduler.requestReconcile() }
+        assertTrue(scheduler.busy)
+        advanceTimeBy(501)
+        assertEquals(listOf(false), calls)
+        val first = async { scheduler.awaitFullPass() }
+        val second = async { scheduler.awaitFullPass() }
+        advanceTimeBy(50)
+        assertFalse(first.isCompleted)
+        assertTrue(first.await() && second.await())
+        assertEquals(listOf(false, true), calls)
+        assertFalse(scheduler.busy)
+        scheduler.setSleeping(false)
+        advanceTimeBy(10_200)
+        assertEquals(listOf(false, true, true, true), calls)
+        scheduler.setSleeping(true)
+        advanceTimeBy(86_400_000)
+        assertEquals(4, calls.size)
+        scheduler.stop()
+    }
+
+    @Test
+    fun verification_reportsFailureAndIsReleasedWhenMappingIsRemoved() = runTest {
+        var count = 0
+        val scheduler = ReconcileScheduler(
+            scope = this,
+            reconcile = {
+                if (count++ == 0) error("Provider unavailable")
+                delay(30_000)
+            },
+            onFailure = {},
+        )
+        scheduler.start(sleeping = true)
+        assertFalse(scheduler.awaitFullPass())
+        val waiting = async { scheduler.awaitFullPass() }
+        runCurrent()
+        assertTrue(scheduler.busy)
+        scheduler.stop()
+        assertFalse(waiting.await())
+        assertFalse(scheduler.busy)
     }
 
     @Test

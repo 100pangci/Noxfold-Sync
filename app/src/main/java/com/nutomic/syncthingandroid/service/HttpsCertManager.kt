@@ -38,6 +38,7 @@ class HttpsCertManager(private val service: SyncthingService, private val scope:
         operationInProgress = true
         block(OnHttpsCertReplaceResultListener { result, detail ->
             operationInProgress = false
+            service.evaluateRunConditions()
             listener.onResult(result, detail)
         })
     }
@@ -336,6 +337,7 @@ class HttpsCertManager(private val service: SyncthingService, private val scope:
             val keyRestored = restoreFile(keyBak, keyFile)
             deleteQuietly(pendingFile)
             operationInProgress = false
+            service.evaluateRunConditions()
             Log.w(TAG, "Deferred HTTPS certificate verification failed; rollback success=${certRestored && keyRestored}")
             if (certRestored && keyRestored && service.shouldRunAfterRestart()) {
                 service.launchStartupTask(SyncthingRunnable.Command.main)
@@ -346,6 +348,7 @@ class HttpsCertManager(private val service: SyncthingService, private val scope:
     }
 
     /** A config import replaces the certificate pair; it must not be undone by an older pending change. */
+    internal val busy get() = operationInProgress
     fun hasPendingChange(): Boolean = operationInProgress || pendingFile.exists()
 
     private fun deleteQuietly(file: File?) {

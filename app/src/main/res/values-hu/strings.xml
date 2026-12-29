@@ -1055,4 +1055,26 @@
 
     <string name="hide_from_recents_title">Elrejtés a legutóbbi alkalmazások közül</string>
     <string name="hide_from_recents_summary">Elrejti az alkalmazást a legutóbbi feladatok listájából, miközben a háttérben folytatódik a szinkronizálás. Az alkalmazásindítóból vagy az értesítésből nyitható meg.</string>
+
+    <!-- Smart sync -->
+    <string name="smart_title">Intelligens szinkronizálás</string>
+    <string name="smart_summary">Fájlmódosításkor szinkronizál, és rendszeresen ellenőrzi a változásokat. Tétlenségkor a motor alvó állapotba lép.</string>
+    <string name="smart_schedule_paused">Az intelligens szinkronizálás szünetelteti az ütemezést. Kikapcsolásával visszaállnak ezek a beállítások.</string>
+    <string name="smart_wifi">Változások keresése a kijelölt Wi-Fi-hálózatokhoz csatlakozáskor</string>
+    <string name="smart_charging">A minimális töltöttségi szint figyelmen kívül hagyása töltéskor</string>
+    <string name="smart_once">Egyszeri szinkronizálás</string>
+    <string name="smart_debounce">Várakozás helyi módosítások után (mp)</string>
+    <string name="smart_idle">Tétlenség elalvás előtt (mp)</string>
+    <string name="smart_interval">Távoli ellenőrzések időköze (perc)</string>
+    <string name="smart_offline">Várakozás más eszközökre (perc)</string>
+    <string name="smart_battery">Minimális töltöttség (%)</string>
+    <string name="smart_restore">Alapértékek visszaállítása</string>
+    <string name="smart_waiting">Várakozás a futási feltételekre</string>
+    <string name="smart_low_battery">A szinkronizálás alacsony töltöttség miatt szünetel</string>
+    <string name="smart_incomplete">A szinkronizálás nem fejeződött be</string>
+    <string name="smart_accepted">Szinkronizálás kérve</string>
+    <string name="smart_blocked">A futási feltételek akadályozzák a szinkronizálást</string>
+    <string name="smart_no_folders">Nincs elérhető megosztott mappa</string>
+    <string name="smart_sleeping">A szinkronizáló motor alszik</string>
+    <string name="smart_running">Változások keresése és szinkronizálás</string>
 </resources>
