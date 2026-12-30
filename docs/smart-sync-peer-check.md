@@ -1,8 +1,16 @@
 # Smart sync verification with isolated peers and SAF
 
+## Optional manual test tools
+
+The following manual commands use the archived fixtures. In a fresh, disposable checkout containing the tested commit, restore the tools as untracked files first. Leave any existing local scripts untouched. The app and automated tests do not require these files.
+
+```sh
+git restore --source=1e71bf4a32d01ce0f5f7943e2de854a09b207df6 --worktree -- scripts/test-smart-android.py scripts/test-smart-root.py scripts/test-smart-peers.py scripts/saf-fixture
+```
+
 ## Windows or Linux host peers
 
-The [host fixture](../scripts/test-smart-peers.py) needs Python 3.10+ and a host build of the pinned Syncthing submodule. Run it from the repository root. With an existing host executable, only the last command is needed. Use a clean checkout when rebuilding the host executable because the upstream build replaces its own output.
+The [host fixture](https://github.com/100pangci/Noxfold-Sync/blob/1e71bf4a32d01ce0f5f7943e2de854a09b207df6/scripts/test-smart-peers.py) needs Python 3.10+ and a host build of the pinned Syncthing submodule. Run it from the repository root. With an existing host executable, only the last command is needed. Use a clean checkout when rebuilding the host executable because the upstream build replaces its own output.
 
 ```powershell
 Push-Location syncthing/src/github.com/syncthing/syncthing
@@ -74,7 +82,7 @@ Start the [read-only sampler](smart-sync-power.md) before launching the isolated
 
 ## Android native core and Windows peer
 
-The [Android fixture](../scripts/test-smart-android.py) uses the same isolated host setup. Supply a dedicated empty emulator, the project Debug APK, the host executable and ADB on PATH. Select the emulator explicitly. The native-only test needs a working ADB shell. It extracts the APK's matching ABI binary, stages a temporary home under `/data/local/tmp` with mode 0700 and uses `adb reverse --no-rebind` to reach the loopback listener on the host. The core runs under the emulator shell UID. The fixture stops its own processes, removes its reverse mapping and deletes its temporary test homes.
+The [Android fixture](https://github.com/100pangci/Noxfold-Sync/blob/1e71bf4a32d01ce0f5f7943e2de854a09b207df6/scripts/test-smart-android.py) uses the same isolated host setup. Supply a dedicated empty emulator, the project Debug APK, the host executable and ADB on PATH. Select the emulator explicitly. The native-only test needs a working ADB shell. It extracts the APK's matching ABI binary, stages a temporary home under `/data/local/tmp` with mode 0700 and uses `adb reverse --no-rebind` to reach the loopback listener on the host. The core runs under the emulator shell UID. The fixture stops its own processes, removes its reverse mapping and deletes its temporary test homes.
 
 ```powershell
 python scripts/test-smart-android.py --binary build/test-peer.exe --emulator emulator-5582 --apk build/app-debug-test.apk --native-only
@@ -133,9 +141,9 @@ Use `--measure` to run the [short comparison](smart-sync-power.md) after the app
 
 ### Private test DocumentsProvider on an isolated Android device
 
-The [standalone fixture](../scripts/saf-fixture/AndroidManifest.xml) is a test-only APK built outside the application and its Gradle configuration. It requests no Android permissions. The provider requires the system's `MANAGE_DOCUMENTS` permission or a URI grant. It serves only its private `files/tree` directory. The instrumentation targets exactly `com.github.ywpc05.syncthingfork.debug`. It can acquire or release access only to `content://org.noxfold.fixture.saf.documents/tree/root`. Granting access does not edit the app's config or register a bridge.
+The [standalone fixture](https://github.com/100pangci/Noxfold-Sync/blob/1e71bf4a32d01ce0f5f7943e2de854a09b207df6/scripts/saf-fixture/AndroidManifest.xml) is a test-only APK built outside the application and its Gradle configuration. It requests no Android permissions. The provider requires the system's `MANAGE_DOCUMENTS` permission or a URI grant. It serves only its private `files/tree` directory. The instrumentation targets exactly `com.github.ywpc05.syncthingfork.debug`. It can acquire or release access only to `content://org.noxfold.fixture.saf.documents/tree/root`. Granting access does not edit the app's config or register a bridge.
 
-Use a disposable device with an isolated, temporary-key-signed Debug install. Ensure the fixture package is absent before proceeding. Do not reuse or replace an installed package, daily sync profile or production key. Set `ANDROID_HOME` and `JAVA_HOME`. The [builder](../scripts/saf-fixture/build.py) defaults to Android platform `android-37.0` and SDK build tools `37.0.0` and supports explicit `--platform` and `--build-tools`. Set PowerShell variables `$Serial` to the dedicated ADB target and `$TestKey` to the same disposable keystore used for the test app. The signing command prompts for secrets.
+Use a disposable device with an isolated, temporary-key-signed Debug install. Ensure the fixture package is absent before proceeding. Do not reuse or replace an installed package, daily sync profile or production key. Set `ANDROID_HOME` and `JAVA_HOME`. The [builder](https://github.com/100pangci/Noxfold-Sync/blob/1e71bf4a32d01ce0f5f7943e2de854a09b207df6/scripts/saf-fixture/build.py) defaults to Android platform `android-37.0` and SDK build tools `37.0.0` and supports explicit `--platform` and `--build-tools`. Set PowerShell variables `$Serial` to the dedicated ADB target and `$TestKey` to the same disposable keystore used for the test app. The signing command prompts for secrets.
 
 ```powershell
 python -B scripts/saf-fixture/build.py
@@ -206,7 +214,7 @@ python -B scripts/test-smart-root.py --transport <transport-id> --isolated-preau
 
 The separate Debug profile used a disposable v2/v3 test signature. The `8ce5527` and `2e7cfee9` builds each completed three cold sessions with 304 indexed files. Every accepted sample matched the independent SHA-256 inventory on both sides. The last baseline installation was upgraded in place. The test app had a private ordinary folder and a separate v2.2.0 Windows peer over an exclusive ADB reverse mapping. See [timings and exclusions](smart-sync-power.md).
 
-On the same phone a separately installed, same-signed test DocumentsProvider returned `persisted-rw-crud-ok` for both grant and check in separate instrumentation invocations. The independent tree supported creation, writing, reading, renaming, listing and deleting. Revoke returned `released`. These results validate a real persisted Android URI grant and document operations only. The extended end-to-end mirror, [backup rollback instrumentation](../scripts/saf-fixture/README.md), mixed and authorized native Root runs were not started before the device was returned. ADB shell had an existing grant. The temporary app had none and was never granted Root. No settings or content in the regular installation were used.
+On the same phone a separately installed, same-signed test DocumentsProvider returned `persisted-rw-crud-ok` for both grant and check in separate instrumentation invocations. The independent tree supported creation, writing, reading, renaming, listing and deleting. Revoke returned `released`. These results validate a real persisted Android URI grant and document operations only. The extended end-to-end mirror, [backup rollback instrumentation](https://github.com/100pangci/Noxfold-Sync/blob/1e71bf4a32d01ce0f5f7943e2de854a09b207df6/scripts/saf-fixture/README.md), mixed and authorized native Root runs were not started before the device was returned. ADB shell had an existing grant. The temporary app had none and was never granted Root. No settings or content in the regular installation were used.
 
 用户要求提前拔线后，停止自然周期等待并回收测试进程、两个测试包、持久授权、Job 和端口映射。未在本轮手机上重复旧版 300 文件、双向改名删除、离线重连、混合写回和回滚场景。历史设备记录、主机双端与 JVM 模拟故障分别列出。
 

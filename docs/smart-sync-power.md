@@ -78,7 +78,7 @@ C 就绪耗时 351 毫秒，首次观察到已索引结果在就绪后 283 毫�
 
 ### 隔离模拟器快速检查
 
-使用没有安装过该 Debug 包的空白 AVD，选择符合其 ABI 的已签名测试副本。不要在用户设备上执行。以下命令会在双向校验和断开后调用 `short-avd-power.py`，对同一 Debug 副本先后采集 C、A、B。需要在启动前确认 `build/power-short` 中没有本次同名文件。
+先按[手动联调工具说明](smart-sync-peer-check.md#optional-manual-test-tools)取回测试脚本。使用没有安装过该 Debug 包的空白 AVD，选择符合其 ABI 的已签名测试副本。不要在用户设备上执行。以下命令会在双向校验和断开后调用 `short-avd-power.py`，对同一 Debug 副本先后采集 C、A、B。需要在启动前确认 `build/power-short` 中没有本次同名文件。
 
 ```sh
 python scripts/test-smart-android.py --binary build/test-peer.exe --emulator emulator-5582 --apk build/app-debug-test.apk --measure
