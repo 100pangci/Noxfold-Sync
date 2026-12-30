@@ -222,3 +222,11 @@ Use a dedicated test installation and a disposable second peer. Keep user photos
 6. Compare manifests including renames, deletions and empty files. Check the existing service notification and the aggregate `SafBridge` counters. Record provider and Android versions, actual elapsed time and failure mode. Remove the synthetic mapping and revoke only its test grant when done.
 
 这些步骤区分主机双端实测、Robolectric 虚拟时钟和 Android 设备验收。两台主机进程都使用临时身份。表中的耗时包含建库、扫描和重连，不能用于估算手机的定期唤醒延迟或节电幅度。混合目录中，若失效的 SAF 转发树缺少标记、没有可验证的快照，或存在未经核实的修改，会暂缓本次启动，避免把不完整的目录传播给对端。
+
+## Android 17 follow-up on 8614fc8f
+
+On a locked ARM64 phone with an isolated Debug profile and a disposable Windows v2.2.0 peer over USB reverse, upload, download, two-way rename, deletion and reconnect passed. After the Debug core exited, 300 additional files converged in 18.3 s and a same-size overwrite in 3.5 s. Both comparisons checked all 304 paths and SHA-256 hashes. The first harness timed out counting another UID's running core. The batch was triggered separately after verifying Debug exit. Filter by the test UID on shared hardware.
+
+An independent run used default smart settings. After initial sleep, only the peer changed. The next connection arrived after 1799.2 s, four hashes matched 2.2 s later and the test core slept again after 110.3 s. No forced Job or timestamp edits. This covers a live monitor on USB, with no energy measurement or cold-process claim.
+
+The isolated backup fixture rejected the private directory at its absolute canonical path check. Anchoring to the canonical app files directory passed twice, including both rollback injections and normal reimport. Reuse without fresh consent was rejected. This run used ordinary storage and seeded STOP in the offline test profile. Real SAF bridge recovery, Root and mixed operation remain open.

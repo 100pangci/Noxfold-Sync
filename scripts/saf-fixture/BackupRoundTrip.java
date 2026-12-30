@@ -119,7 +119,12 @@ final class BackupRoundTrip implements ServiceConnection {
                         TestDocuments.TREE.toString().equals(mappings.getString(path)));
                 mirror = folder;
             }
-            check(folder.equals(folder.getCanonicalFile()) && folder.isDirectory());
+            // Android may canonicalize the app data prefix to /data/data. Anchor
+            // at the framework-provided files directory and reject links below it.
+            File base = files.getCanonicalFile();
+            File parent = folder.equals(mirror) ? new File(base, "saf-bridge") : base;
+            check(folder.getCanonicalFile().equals(new File(parent, folder.getName())));
+            check(Files.isDirectory(folder.toPath(), LinkOption.NOFOLLOW_LINKS));
             check(Files.isDirectory(new File(folder, ".stfolder").toPath(), LinkOption.NOFOLLOW_LINKS));
         }
         boolean saf = ids.contains("saf-fixture");
