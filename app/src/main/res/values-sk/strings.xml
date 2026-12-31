@@ -1060,4 +1060,28 @@ IGNOROVAŤ PODMIENKY SPUSTENIA</string>
 
     <string name="hide_from_recents_title">Skryť z nedávnych aplikácií</string>
     <string name="hide_from_recents_summary">Skryje aplikáciu zo zoznamu nedávnych úloh, kým synchronizácia na pozadí pokračuje. Otvoriť ju môžete zo spúšťača aplikácií alebo z upozornenia.</string>
+
+    <!-- Smart sync -->
+    <string name="smart_title">Inteligentná synchronizácia</string>
+    <string name="smart_summary">Synchronizuje pri zmene súborov a pravidelne kontroluje zmeny. Pri nečinnosti sa jadro uspí.</string>
+    <string name="smart_schedule_paused">Inteligentná synchronizácia pozastaví plán. Po jej vypnutí sa obnovia tieto nastavenia.</string>
+    <string name="smart_wifi">Kontrolovať zmeny pri pripojení k vybraným sieťam Wi-Fi</string>
+    <string name="smart_charging">Pri nabíjaní ignorovať minimálny stav batérie</string>
+    <string name="smart_once">Synchronizovať raz</string>
+    <string name="smart_debounce">Čakanie po miestnych zmenách (s)</string>
+    <string name="smart_idle">Nečinnosť pred uspaním (s)</string>
+    <string name="smart_interval">Interval vzdialenej kontroly (min)</string>
+    <string name="smart_offline">Čakanie na ostatné zariadenia (min)</string>
+    <string name="smart_battery">Minimálny stav batérie (%)</string>
+    <string name="smart_restore">Obnoviť predvolené hodnoty</string>
+    <string name="smart_waiting">Čakanie na podmienky spustenia</string>
+    <string name="smart_low_battery">Synchronizácia pozastavená pre slabú batériu</string>
+    <string name="smart_incomplete">Synchronizácia nedokončená</string>
+    <string name="smart_accepted">Vyžiadaná synchronizácia</string>
+    <string name="smart_blocked">Podmienky spustenia bránia synchronizácii</string>
+    <string name="smart_no_folders">Žiadne dostupné zdieľané priečinky</string>
+    <string name="smart_sleeping">Jadro synchronizácie spí</string>
+    <string name="smart_running">Kontrola zmien a synchronizácia</string>
+    <string name="saf_import_unsafe">Import je pozastavený. Obnovte prístup k pôvodnému priečinku SAF a počkajte na dokončenie zápisu čakajúcich zmien. Potom to skúste znova.</string>
+    <string name="saf_remap_unsafe">V tomto priečinku sú neuložené zmeny. Znova povoľte prístup k pôvodnému priečinku a počkajte na dokončenie zápisu.</string>
 </resources>

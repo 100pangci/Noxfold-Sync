@@ -21,6 +21,8 @@ import java.io.InputStream
 import java.io.InputStreamReader
 import java.io.RandomAccessFile
 import java.net.Inet4Address
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.min
 import kotlinx.coroutines.Dispatchers
@@ -55,7 +57,9 @@ class SyncthingRunnable(
     private val context: Context,
     private val command: Command,
     localDiscoveryInitiallyEnabled: Boolean = true,
+    private val appCommandPrefix: List<String> = emptyList(),
 ) {
+    internal var onCoreExit: ((restart: Boolean) -> Unit)? = null
     private val multicastMonitor = Any()
     private var multicastLock: MulticastLock? = null
     private var executing = false
@@ -76,6 +80,7 @@ class SyncthingRunnable(
                 multicastLock = wifi?.createMulticastLock("multicastLock")?.apply {
                     setReferenceCounted(false)
                     acquire()
+                    Log.i("SmartSync", "multicast acquired")
                 }
             } catch (e: RuntimeException) {
                 Log.w(TAG, "Cannot acquire multicast lock", e)
@@ -84,7 +89,10 @@ class SyncthingRunnable(
             val lock = multicastLock
             multicastLock = null
             try {
-                if (lock?.isHeld == true) lock.release()
+                if (lock?.isHeld == true) {
+                    lock.release()
+                    Log.i("SmartSync", "multicast released")
+                }
             } catch (e: RuntimeException) {
                 Log.w(TAG, "Cannot release multicast lock", e)
             }
@@ -195,6 +203,7 @@ class SyncthingRunnable(
                 }
                 val code = launched.waitFor()
                 Log.i(TAG, "Syncthing exited with code $code")
+                if (onCoreExit != null) Log.i("SmartSync", "exit code=$code")
                 syncthingProcess.set(null)
                 pumpJobs.forEach { it.join() }
                 code
@@ -242,6 +251,11 @@ class SyncthingRunnable(
             process?.destroy()
         }
 
+        // The owning service checks the original launch token before acting on an exit.
+        onCoreExit?.let {
+            if (!plannedShutdown) it(restartSyncthingNative)
+            return capturedStdOut
+        }
         // Restart syncthing if it exited unexpectedly while running on a separate thread.
         if (!returnStdOut && restartSyncthingNative) {
             ContextCompat.startForegroundService(context, Intent(context, SyncthingService::class.java)
@@ -365,6 +379,7 @@ class SyncthingRunnable(
             return
         }
 
+        val tempFile = File(context.filesDir, "syncthing.log.tmp")
         try {
             RandomAccessFile(logFile, "r").use { input ->
                 // Find the offset of the (n + 1)th newline with constant memory. The last n lines
@@ -400,7 +415,6 @@ class SyncthingRunnable(
 
                 input.seek(truncationOffset)
 
-                val tempFile = File(context.filesDir.toString(), "syncthing.log.tmp")
                 var remain = length - truncationOffset
 
                 FileOutputStream(tempFile).use { output ->
@@ -413,9 +427,12 @@ class SyncthingRunnable(
                         remain -= n
                     }
                 }
-
-                tempFile.renameTo(logFile)
             }
+            // Both handles must be closed before replacing the previous log.
+            Files.move(
+                tempFile.toPath(), logFile.toPath(),
+                StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING,
+            )
         } catch (e: IOException) {
             Log.w(TAG, "Failed to trim log file", e)
         }
@@ -497,7 +514,7 @@ class SyncthingRunnable(
             } else {
                 Log.w(TAG, "Root mode enabled but su is unavailable or denied; " +
                         "falling back to an app-uid launch")
-                ProcessBuilder(*commandArgs).also { it.environment().putAll(env) }
+                ProcessBuilder(appCommandPrefix + commandArgs).also { it.environment().putAll(env) }
             }
         } else {
             // Hand root-session files back to the app UID before the unprivileged core
@@ -507,7 +524,7 @@ class SyncthingRunnable(
                 Log.i(TAG, "Previous core ran as root; returning app storage to app ownership")
                 RootAccess.handBackStorage(context)
             }
-            ProcessBuilder(*commandArgs).also { it.environment().putAll(env) }
+            ProcessBuilder(appCommandPrefix + commandArgs).also { it.environment().putAll(env) }
         }
         val process = pb.start()
         // Record the privilege mode the running core actually uses: shutdown paths must

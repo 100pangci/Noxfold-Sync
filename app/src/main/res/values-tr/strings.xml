@@ -1055,4 +1055,28 @@
 
     <string name="hide_from_recents_title">Son uygulamalardan gizle</string>
     <string name="hide_from_recents_summary">Arka planda eşitleme devam ederken uygulamayı son görevler listesinden gizler. Uygulamayı başlatıcıdan veya bildirimden açabilirsiniz.</string>
+
+    <!-- Smart sync -->
+    <string name="smart_title">Akıllı eşitleme</string>
+    <string name="smart_summary">Dosyalar değiştiğinde eşitler ve düzenli olarak değişiklikleri denetler. Motor boşta kaldığında uyur.</string>
+    <string name="smart_schedule_paused">Akıllı eşitleme bu zamanlamayı duraklatır. Bu ayarlara dönmek için akıllı eşitlemeyi kapatın.</string>
+    <string name="smart_wifi">Seçili Wi-Fi ağlarına bağlanırken değişiklikleri denetle</string>
+    <string name="smart_charging">Şarj olurken en düşük pil düzeyini yok say</string>
+    <string name="smart_once">Bir kez eşitle</string>
+    <string name="smart_debounce">Yerel değişikliklerden sonra bekleme (sn)</string>
+    <string name="smart_idle">Uyku öncesi boşta kalma (sn)</string>
+    <string name="smart_interval">Uzak denetim aralığı (dk)</string>
+    <string name="smart_offline">Diğer aygıtları bekleme (dk)</string>
+    <string name="smart_battery">En düşük pil düzeyi (%)</string>
+    <string name="smart_restore">Varsayılanları geri yükle</string>
+    <string name="smart_waiting">Çalışma koşulları bekleniyor</string>
+    <string name="smart_low_battery">Pil zayıf olduğu için eşitleme duraklatıldı</string>
+    <string name="smart_incomplete">Eşitleme tamamlanmadı</string>
+    <string name="smart_accepted">Eşitleme istendi</string>
+    <string name="smart_blocked">Çalışma koşulları eşitlemeyi engelliyor</string>
+    <string name="smart_no_folders">Kullanılabilir paylaşılan klasör yok</string>
+    <string name="smart_sleeping">Eşitleme motoru uykuda</string>
+    <string name="smart_running">Değişiklikler denetleniyor ve eşitleniyor</string>
+    <string name="saf_import_unsafe">İçe aktarma duraklatıldı. Özgün SAF klasörüne erişim iznini geri yükleyin ve bekleyen değişikliklerin yazılmasını bekleyin. Ardından yeniden deneyin.</string>
+    <string name="saf_remap_unsafe">Bu klasörde bekleyen değişiklikler var. Özgün klasöre yeniden erişim izni verin ve yazma işleminin tamamlanmasını bekleyin.</string>
 </resources>

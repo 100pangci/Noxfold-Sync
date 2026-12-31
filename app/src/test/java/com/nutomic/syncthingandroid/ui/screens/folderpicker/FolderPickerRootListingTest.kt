@@ -38,6 +38,12 @@ class FolderPickerRootListingTest {
     }
 
     @Test
+    fun parseLsApOutput_joinsAndroidRootWithOneSeparator() {
+        assertEquals("/data", parseLsApOutput(listOf("data/"), "/").single().path)
+        assertEquals("/data/media", parseLsApOutput(listOf("media/"), "/data/").single().path)
+    }
+
+    @Test
     fun listEntries_nonRoot_sortsDirectoriesFirstThenCaseInsensitive() {
         val dir = tempFolder.newFolder("bDir")
         tempFolder.newFolder("aDir")

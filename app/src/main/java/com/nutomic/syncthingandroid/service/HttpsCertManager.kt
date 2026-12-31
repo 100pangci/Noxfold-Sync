@@ -31,13 +31,13 @@ class HttpsCertManager(private val service: SyncthingService, private val scope:
     private var deferredWatchdog: Job? = null
     private val pendingFile get() = File(service.filesDir, "https-cert-pending")
     private fun begin(listener: OnHttpsCertReplaceResultListener, block: (OnHttpsCertReplaceResultListener) -> Unit) {
-        if (operationInProgress || pendingFile.exists()) {
-            listener.onResult(HttpsCertReplaceResult.FAILED, "A certificate change is still awaiting verification.")
+        if (pendingFile.exists() || !service.acquireMaintenance { operationInProgress = true }) {
+            listener.onResult(HttpsCertReplaceResult.FAILED, "Another maintenance operation is still in progress.")
             return
         }
-        operationInProgress = true
         block(OnHttpsCertReplaceResultListener { result, detail ->
             operationInProgress = false
+            service.evaluateRunConditions()
             listener.onResult(result, detail)
         })
     }
@@ -336,6 +336,7 @@ class HttpsCertManager(private val service: SyncthingService, private val scope:
             val keyRestored = restoreFile(keyBak, keyFile)
             deleteQuietly(pendingFile)
             operationInProgress = false
+            service.evaluateRunConditions()
             Log.w(TAG, "Deferred HTTPS certificate verification failed; rollback success=${certRestored && keyRestored}")
             if (certRestored && keyRestored && service.shouldRunAfterRestart()) {
                 service.launchStartupTask(SyncthingRunnable.Command.main)
@@ -346,6 +347,7 @@ class HttpsCertManager(private val service: SyncthingService, private val scope:
     }
 
     /** A config import replaces the certificate pair; it must not be undone by an older pending change. */
+    internal val busy get() = operationInProgress
     fun hasPendingChange(): Boolean = operationInProgress || pendingFile.exists()
 
     private fun deleteQuietly(file: File?) {

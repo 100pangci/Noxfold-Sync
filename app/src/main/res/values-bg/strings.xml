@@ -1055,4 +1055,28 @@
 
     <string name="hide_from_recents_title">Скриване от скорошните приложения</string>
     <string name="hide_from_recents_summary">Скрива приложението от списъка със скорошни задачи, докато фоновата синхронизация продължава. Можете да го отворите от началния екран или известието.</string>
+
+    <!-- Smart sync -->
+    <string name="smart_title">Интелигентно синхронизиране</string>
+    <string name="smart_summary">Синхронизира при промяна на файлове и проверява периодично. При бездействие ядрото заспива.</string>
+    <string name="smart_schedule_paused">Интелигентното синхронизиране спира този график. Изключете го, за да възстановите настройките.</string>
+    <string name="smart_wifi">Проверка за промени при свързване с избрани Wi-Fi мрежи</string>
+    <string name="smart_charging">Без ограничение за минимален заряд при зареждане</string>
+    <string name="smart_once">Синхронизиране веднъж</string>
+    <string name="smart_debounce">Изчакване след локални промени (с)</string>
+    <string name="smart_idle">Бездействие преди заспиване (с)</string>
+    <string name="smart_interval">Интервал за отдалечена проверка (мин)</string>
+    <string name="smart_offline">Изчакване на други устройства (мин)</string>
+    <string name="smart_battery">Минимален заряд (%)</string>
+    <string name="smart_restore">Възстановяване на стандартните стойности</string>
+    <string name="smart_waiting">Изчакване на условията за работа</string>
+    <string name="smart_low_battery">Синхронизирането е спряно поради слаб заряд</string>
+    <string name="smart_incomplete">Синхронизирането не е завършено</string>
+    <string name="smart_accepted">Заявено е синхронизиране</string>
+    <string name="smart_blocked">Условията за работа не позволяват синхронизиране</string>
+    <string name="smart_no_folders">Няма достъпни споделени папки</string>
+    <string name="smart_sleeping">Ядрото за синхронизиране спи</string>
+    <string name="smart_running">Проверка за промени и синхронизиране</string>
+    <string name="saf_import_unsafe">Импортирането е на пауза. Възстановете достъпа до първоначалната папка на SAF и изчакайте записването на чакащите промени, след което опитайте отново.</string>
+    <string name="saf_remap_unsafe">В тази папка има незаписани промени. Разрешете отново достъп до първоначалната папка и изчакайте промените да се запишат.</string>
 </resources>

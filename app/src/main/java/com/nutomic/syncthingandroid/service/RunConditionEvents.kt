@@ -32,10 +32,15 @@ object RunConditionEvents {
          * re-evaluate whether syncthing should run.
          */
         data object UpdateShouldRunDecision : Event
+        data object DiskConfigChanged : Event
     }
 
     private val _events = MutableSharedFlow<Event>(extraBufferCapacity = 16)
     val events: SharedFlow<Event> = _events.asSharedFlow()
+
+    fun diskConfigChanged() {
+        _events.tryEmit(Event.DiskConfigChanged)
+    }
 
     fun fireSyncTrigger(beginActiveTimeWindow: Boolean) {
         _events.tryEmit(Event.SyncTriggerFired(beginActiveTimeWindow))

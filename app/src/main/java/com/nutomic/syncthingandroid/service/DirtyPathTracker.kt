@@ -18,6 +18,10 @@ internal data class DirtySnapshot(
  */
 internal class DirtyPathTracker {
 
+    private companion object {
+        const val MAX_SCOPES = 128
+    }
+
     private val lock = Any()
     private val dirtySafDirs = LinkedHashSet<String>()
     private val dirtyForwardedDirs = LinkedHashSet<String>()
@@ -92,7 +96,12 @@ internal class DirtyPathTracker {
             return
         }
         target.removeAll { it.startsWith("$path/") }
-        target.add(path)
+        if (target.size >= MAX_SCOPES) {
+            target.clear()
+            target.add("")
+        } else {
+            target.add(path)
+        }
     }
 
     private fun normalize(path: String?): String {

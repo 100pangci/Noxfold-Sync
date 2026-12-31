@@ -1062,4 +1062,28 @@
 
     <string name="hide_from_recents_title">Απόκρυψη από τις πρόσφατες εφαρμογές</string>
     <string name="hide_from_recents_summary">Αποκρύπτει την εφαρμογή από τη λίστα πρόσφατων εργασιών, ενώ ο συγχρονισμός στο παρασκήνιο συνεχίζεται. Μπορείτε να την ανοίξετε από την εκκίνηση εφαρμογών ή την ειδοποίηση.</string>
+
+    <!-- Smart sync -->
+    <string name="smart_title">Έξυπνος συγχρονισμός</string>
+    <string name="smart_summary">Συγχρονίζει όταν αλλάζουν αρχεία και ελέγχει τακτικά για αλλαγές. Η μηχανή τίθεται σε αναστολή όταν παραμένει ανενεργή.</string>
+    <string name="smart_schedule_paused">Ο έξυπνος συγχρονισμός διακόπτει προσωρινά αυτό το πρόγραμμα. Απενεργοποιήστε τον για επαναφορά των ρυθμίσεων.</string>
+    <string name="smart_wifi">Έλεγχος αλλαγών κατά τη σύνδεση σε επιλεγμένα δίκτυα Wi-Fi</string>
+    <string name="smart_charging">Αγνόηση ελάχιστης στάθμης μπαταρίας κατά τη φόρτιση</string>
+    <string name="smart_once">Συγχρονισμός μία φορά</string>
+    <string name="smart_debounce">Αναμονή μετά από τοπικές αλλαγές (δευτ.)</string>
+    <string name="smart_idle">Αδράνεια πριν την αναστολή (δευτ.)</string>
+    <string name="smart_interval">Διάστημα απομακρυσμένου ελέγχου (λεπτά)</string>
+    <string name="smart_offline">Αναμονή για άλλες συσκευές (λεπτά)</string>
+    <string name="smart_battery">Ελάχιστη στάθμη μπαταρίας (%)</string>
+    <string name="smart_restore">Επαναφορά προεπιλογών</string>
+    <string name="smart_waiting">Αναμονή για συνθήκες εκτέλεσης</string>
+    <string name="smart_low_battery">Παύση συγχρονισμού λόγω χαμηλής μπαταρίας</string>
+    <string name="smart_incomplete">Ο συγχρονισμός δεν ολοκληρώθηκε</string>
+    <string name="smart_accepted">Ζητήθηκε συγχρονισμός</string>
+    <string name="smart_blocked">Οι συνθήκες εκτέλεσης εμποδίζουν τον συγχρονισμό</string>
+    <string name="smart_no_folders">Δεν υπάρχουν διαθέσιμοι κοινόχρηστοι φάκελοι</string>
+    <string name="smart_sleeping">Μηχανή συγχρονισμού σε αναστολή</string>
+    <string name="smart_running">Έλεγχος αλλαγών και συγχρονισμός</string>
+    <string name="saf_import_unsafe">Η εισαγωγή τέθηκε σε παύση. Επαναφέρετε την πρόσβαση στον αρχικό φάκελο SAF και περιμένετε να ολοκληρωθεί η εγγραφή των εκκρεμών αλλαγών. Έπειτα δοκιμάστε ξανά.</string>
+    <string name="saf_remap_unsafe">Αυτός ο φάκελος έχει εκκρεμείς αλλαγές. Επιτρέψτε ξανά την πρόσβαση στον αρχικό φάκελο και περιμένετε να ολοκληρωθεί η εγγραφή.</string>
 </resources>

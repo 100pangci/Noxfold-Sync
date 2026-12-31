@@ -497,6 +497,7 @@ class ConfigXml(private val context: Context) {
                 folder.hashers = getContentOrDefault(r.getElementsByTagName("hashers").item(0), folder.hashers)
                 folder.order = getContentOrDefault(r.getElementsByTagName("order").item(0), folder.order)
                 folder.paused = getContentOrDefault(r.getElementsByTagName("paused").item(0), folder.paused)
+                folder.markerName = getContentOrDefault(r.getElementsByTagName("markerName").item(0), folder.markerName)
                 folder.ignoreDelete = getContentOrDefault(r.getElementsByTagName("ignoreDelete").item(0), folder.ignoreDelete)
                 folder.copyOwnershipFromParent = getContentOrDefault(r.getElementsByTagName("copyOwnershipFromParent").item(0), folder.copyOwnershipFromParent)
                 folder.modTimeWindowS = getContentOrDefault(r.getElementsByTagName("modTimeWindowS").item(0), folder.modTimeWindowS)
@@ -1275,6 +1276,7 @@ class ConfigXml(private val context: Context) {
         val saved = replaceFilePreservingOld(configTempFile, configFile)
         if (!saved) Log.w(TAG, "Failed to rename temporary config file to original file")
         configTempFile.delete()
+        if (saved) com.nutomic.syncthingandroid.service.RunConditionEvents.diskConfigChanged()
         return saved
     }
 

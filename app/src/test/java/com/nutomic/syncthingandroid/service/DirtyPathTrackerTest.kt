@@ -28,6 +28,13 @@ class DirtyPathTrackerTest {
     }
 
     @Test
+    fun unboundedSiblingHints_collapseToOneRoot() {
+        val tracker = DirtyPathTracker()
+        repeat(1_000) { tracker.markForwardedPath("album-$it/photo.jpg") }
+        assertEquals(setOf(""), tracker.take().forwardedDirs)
+    }
+
+    @Test
     fun invalidObserverPath_fallsBackToRoot() {
         val tracker = DirtyPathTracker()
         tracker.markForwardedPath("notes/../outside/file")

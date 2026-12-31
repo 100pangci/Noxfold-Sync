@@ -1055,4 +1055,28 @@
 
     <string name="hide_from_recents_title">إخفاء من التطبيقات الأخيرة</string>
     <string name="hide_from_recents_summary">إخفاء التطبيق من قائمة المهام الأخيرة مع استمرار المزامنة في الخلفية. يمكنك فتحه من مشغّل التطبيقات أو الإشعار.</string>
+
+    <!-- Smart sync -->
+    <string name="smart_title">المزامنة الذكية</string>
+    <string name="smart_summary">تجري المزامنة عند تغير الملفات ويُفحص وجود تغييرات دوريًا. يدخل المحرك في وضع السكون عند الخمول.</string>
+    <string name="smart_schedule_paused">توقف المزامنة الذكية هذا الجدول مؤقتًا. أوقفها لاستعادة هذه الإعدادات.</string>
+    <string name="smart_wifi">التحقق من التغييرات عند الاتصال بشبكات Wi-Fi المحددة</string>
+    <string name="smart_charging">تجاهل الحد الأدنى للبطارية أثناء الشحن</string>
+    <string name="smart_once">مزامنة لمرة واحدة</string>
+    <string name="smart_debounce">الانتظار بعد التغييرات المحلية (ثانية)</string>
+    <string name="smart_idle">الخمول قبل السكون (ثانية)</string>
+    <string name="smart_interval">الفاصل بين عمليات الفحص عن بُعد (دقيقة)</string>
+    <string name="smart_offline">انتظار الأجهزة الأخرى (دقيقة)</string>
+    <string name="smart_battery">الحد الأدنى للبطارية (٪)</string>
+    <string name="smart_restore">استعادة القيم الافتراضية</string>
+    <string name="smart_waiting">بانتظار تحقق شروط التشغيل</string>
+    <string name="smart_low_battery">توقفت المزامنة مؤقتًا لانخفاض شحن البطارية</string>
+    <string name="smart_incomplete">لم تكتمل المزامنة</string>
+    <string name="smart_accepted">طُلبت المزامنة</string>
+    <string name="smart_blocked">تمنع شروط التشغيل المزامنة</string>
+    <string name="smart_no_folders">لا تتوفر مجلدات مشتركة</string>
+    <string name="smart_sleeping">محرك المزامنة في وضع السكون</string>
+    <string name="smart_running">جارٍ التحقق من التغييرات والمزامنة</string>
+    <string name="saf_import_unsafe">تم إيقاف الاستيراد مؤقتًا. استعد إذن الوصول إلى مجلد SAF الأصلي وانتظر حتى تكتمل كتابة التغييرات المعلّقة، ثم حاول مرة أخرى.</string>
+    <string name="saf_remap_unsafe">يحتوي هذا المجلد على تغييرات معلّقة. امنح إذن الوصول إلى المجلد الأصلي مجددًا وانتظر حتى تكتمل كتابة التغييرات.</string>
 </resources>

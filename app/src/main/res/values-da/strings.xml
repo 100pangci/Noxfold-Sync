@@ -1058,4 +1058,28 @@
 
     <string name="hide_from_recents_title">Skjul fra seneste apps</string>
     <string name="hide_from_recents_summary">Skjul appen fra listen over seneste opgaver, mens synkroniseringen fortsætter i baggrunden. Åbn den fra appstarteren eller notifikationen.</string>
+
+    <!-- Smart sync -->
+    <string name="smart_title">Smart synkronisering</string>
+    <string name="smart_summary">Synkroniserer ved filændringer og tjekker regelmæssigt. Motoren går i dvale ved inaktivitet.</string>
+    <string name="smart_schedule_paused">Smart synkronisering sætter denne tidsplan på pause. Slå funktionen fra for at gendanne indstillingerne.</string>
+    <string name="smart_wifi">Tjek for ændringer ved forbindelse til valgte wi-fi-netværk</string>
+    <string name="smart_charging">Ignorer mindste batteriniveau under opladning</string>
+    <string name="smart_once">Synkroniser én gang</string>
+    <string name="smart_debounce">Ventetid efter lokale ændringer (s)</string>
+    <string name="smart_idle">Inaktivitet før dvale (s)</string>
+    <string name="smart_interval">Interval for fjerntjek (min)</string>
+    <string name="smart_offline">Ventetid på andre enheder (min)</string>
+    <string name="smart_battery">Mindste batteriniveau (%)</string>
+    <string name="smart_restore">Gendan standardværdier</string>
+    <string name="smart_waiting">Venter på driftsbetingelser</string>
+    <string name="smart_low_battery">Synkronisering sat på pause på grund af lavt batteri</string>
+    <string name="smart_incomplete">Synkronisering ikke fuldført</string>
+    <string name="smart_accepted">Anmodet om synkronisering</string>
+    <string name="smart_blocked">Driftsbetingelser forhindrer synkronisering</string>
+    <string name="smart_no_folders">Ingen delte mapper tilgængelige</string>
+    <string name="smart_sleeping">Synkroniseringsmotor i dvale</string>
+    <string name="smart_running">Tjekker ændringer og synkroniserer</string>
+    <string name="saf_import_unsafe">Importen er sat på pause. Giv adgang til den oprindelige SAF-mappe igen, og vent, til de afventende ændringer er gemt. Prøv derefter igen.</string>
+    <string name="saf_remap_unsafe">Denne mappe har afventende ændringer. Giv adgang til den oprindelige mappe igen, og vent, til ændringerne er gemt.</string>
 </resources>

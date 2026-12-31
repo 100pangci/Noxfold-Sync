@@ -1098,4 +1098,29 @@
         <item quantity="one">Local: %1$d file · %2$s</item>
         <item quantity="other">Local: %1$d files · %2$s</item>
     </plurals>
+
+    <!-- Smart sync -->
+    <string name="smart_title">Smart sync</string>
+    <string name="smart_summary">Sync when files change and check periodically. The sync engine sleeps when idle.</string>
+    <string name="smart_schedule_paused">Smart sync pauses this schedule. Turn off smart sync to restore these settings.</string>
+    <string name="smart_wifi">Check for changes when joining selected Wi-Fi networks</string>
+    <string name="smart_charging">Ignore the minimum battery level while charging</string>
+    <string name="smart_once">Sync once</string>
+    <string name="smart_debounce">Wait after local changes (s)</string>
+    <string name="smart_idle">Idle time before sleep (s)</string>
+    <string name="smart_interval">Remote check interval (min)</string>
+    <string name="smart_offline">Wait for peers (min)</string>
+    <string name="smart_battery">Minimum battery level (%)</string>
+    <string name="smart_restore">Restore default values</string>
+    <string name="smart_waiting">Waiting for run conditions</string>
+    <string name="smart_low_battery">Sync paused due to low battery</string>
+    <string name="smart_incomplete">Sync incomplete</string>
+    <string name="smart_accepted">Sync requested</string>
+    <string name="smart_blocked">Run conditions prevent sync</string>
+    <string name="smart_no_folders">No shared folders available</string>
+    <string name="smart_sleeping">Sync engine asleep</string>
+    <string name="smart_running">Checking for changes and syncing</string>
+    <string name="smart_value_range" translatable="false">%1$d  (%2$d–%3$d)</string>
+    <string name="saf_import_unsafe">Import paused. Restore access to the original SAF folder and wait for pending changes to be saved. Then try again.</string>
+    <string name="saf_remap_unsafe">This folder has pending changes. Restore access to the original folder and wait for the changes to be saved.</string>
 </resources>

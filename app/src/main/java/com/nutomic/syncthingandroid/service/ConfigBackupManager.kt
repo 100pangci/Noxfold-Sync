@@ -4,8 +4,8 @@ import android.content.SharedPreferences
 import android.os.Environment
 import android.util.Log
 
+import com.nutomic.syncthingandroid.SyncthingApp
 import com.nutomic.syncthingandroid.service.SyncthingService.State
-import com.nutomic.syncthingandroid.util.ConfigXml
 import com.nutomic.syncthingandroid.util.logVerbose
 
 import java.io.File
@@ -14,8 +14,11 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.ObjectInputStream
 import java.io.ObjectOutputStream
+import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.util.UUID
-import javax.xml.parsers.DocumentBuilderFactory
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.withLock
 
 import net.lingala.zip4j.ZipFile
 import net.lingala.zip4j.model.ZipParameters
@@ -34,14 +37,37 @@ class ConfigBackupManager(private val service: SyncthingService,
                           private val preferences: SharedPreferences,
                           private val enableVerboseLog: Boolean) {
 
+    @Volatile internal var safeToResume = true
+        private set
+    @Volatile internal var unsafeImport = false
+        private set
+    internal var checkpoint: (String, Int) -> Unit = { _, _ -> }
+    private val journal get() = ConfigBackupTransactions.ImportJournal(service.filesDir)
+    // A replacement Service can be created while the old caller is still
+    // draining SAF. It must wait for that caller even before the journal exists.
+    internal val pendingImport get() = importing || journal.pending
+
+    internal fun recoverInterruptedImport(): Boolean = synchronized(importLock) {
+        safeToResume = withConfigLock { journal.recover(::restorePreferences) }
+        safeToResume
+    }
+
+    // The service enters maintenance on IO and awaits shutdown first. Wait for
+    // any last editor/condition write before capturing or replacing the XML.
+    private fun <T> withConfigLock(block: () -> T): T = runBlocking {
+        ConditionalPauses.writes.withLock { block() }
+    }
+
     /**
      * Exports the local config and keys to the backup zip file.
      */
     fun exportConfig(): Boolean {
+        if (pendingImport || !safeToResume) return false
         Log.d(TAG, "exportConfig BEGIN")
         val targetZip = backupZipFile
         val password = preferences.getString(Constants.PREF_BACKUP_PASSWORD, "") ?: ""
         var success = false
+        var phase = "prepare"
         try {
             if (service.currentState != State.DISABLED) {
                 // Read a consistent view after the native process has exited.
@@ -51,20 +77,27 @@ class ConfigBackupManager(private val service: SyncthingService,
             success = ConfigBackupTransactions.writeValidatedAtomically(
                 target = targetZip,
                 write = { stagedZip ->
+                    phase = "preferences"
                     val workDir = File(service.cacheDir, "config-export-${UUID.randomUUID()}")
                     if (!workDir.mkdirs()) throw IOException("Could not create export staging directory")
                     try {
                         val prefsFile = File(workDir, Constants.SHARED_PREFS_FILE)
                         FileOutputStream(prefsFile).use { fileOutputStream ->
                             ObjectOutputStream(fileOutputStream).use { objectOutputStream ->
-                                objectOutputStream.writeObject(preferences.all)
+                                objectOutputStream.writeObject(userPreferences(preferences.all))
                                 objectOutputStream.flush()
                                 fileOutputStream.fd.sync()
                             }
                         }
 
+                        phase = "required-files"
+                        val stagedConfig = withConfigLock {
+                            val config = ConditionalPauses.forExport(service, workDir)
+                            if (config.parentFile == workDir) config
+                            else config.copyTo(File(workDir, Constants.CONFIG_FILE))
+                        }
                         val includePaths = listOf(
-                            Constants.getConfigFile(service),
+                            stagedConfig,
                             Constants.getPrivateKeyFile(service),
                             Constants.getPublicKeyFile(service),
                             Constants.getHttpsCertFile(service),
@@ -76,6 +109,7 @@ class ConfigBackupManager(private val service: SyncthingService,
                             }
                         }
 
+                        phase = "archive"
                         val zip = if (password.isEmpty()) {
                             ZipFile(stagedZip)
                         } else {
@@ -95,12 +129,16 @@ class ConfigBackupManager(private val service: SyncthingService,
                         includePaths.forEach { zip.addFile(it, parameters) }
                         zip.addFile(prefsFile, parameters)
                         val database = Constants.getIndexDbFolder(service)
-                        if (database.isDirectory) zip.addFolder(database, parameters)
+                        if (!Files.notExists(database.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+                            validateDatabase(database)
+                            zip.addFolder(database, parameters)
+                        }
                     } finally {
                         workDir.deleteRecursively()
                     }
                 },
                 validate = { stagedZip ->
+                    phase = "extract"
                     val zip = if (password.isEmpty()) {
                         ZipFile(stagedZip)
                     } else {
@@ -120,19 +158,24 @@ class ConfigBackupManager(private val service: SyncthingService,
                                 throw IOException("Generated backup failed validation for $name")
                             }
                         }
-                        validateConfigXml(File(validationDir, Constants.CONFIG_FILE))
+                        phase = "xml"
+                        BackupConfig.read(File(validationDir, Constants.CONFIG_FILE), requireLoadable = true)
+                        if (Constants.getIndexDbFolder(service).exists()) {
+                            validateDatabase(File(validationDir, INDEX_DB_FOLDER))
+                        }
+                        phase = "install"
                     } finally {
                         validationDir.deleteRecursively()
                     }
                 }
             )
         } catch (e: Exception) {
-            Log.w(TAG, "exportConfig: Failed to export config", e)
+            Log.w(TAG, "Export interrupted kind=${e.javaClass.simpleName}")
             success = false
-        } finally {
-            // Start Syncthing after export if run conditions apply, on success or failure.
-            restartIfRunConditionsApply()
         }
+        // The atomic transaction intentionally translates failures to false. Never
+        // log exception messages containing XML, archive entries, paths or credentials.
+        if (!success) Log.w(TAG, "Export failed phase=$phase")
         Log.d(TAG, "exportConfig END")
         return success
     }
@@ -142,119 +185,92 @@ class ConfigBackupManager(private val service: SyncthingService,
      *
      * @return True if the import was successful, false otherwise (eg if files aren't found).
      */
-    fun importConfig(): Boolean {
-        Log.d(TAG, "importConfig PRECHECK")
-        val zipFilePath = backupZipFile
-        if (!zipFilePath.isFile) {
-            Log.e(TAG, "importConfig: ZIP file is missing: ${zipFilePath.absolutePath}")
-            return false
+    fun importConfig(): Boolean = synchronized(importLock) {
+        importing = true
+        try {
+            importLocked()
+        } finally {
+            importing = false
         }
+    }
 
+    private fun importLocked(): Boolean {
+        unsafeImport = false
+        if (journal.pending || !safeToResume) return false
+        val zipFilePath = backupZipFile
+        if (!zipFilePath.isFile) return false
         val importDir = File(service.filesDir, ".config-import-${UUID.randomUUID()}")
         val extracted = File(importDir, "extracted")
         var bridgesWereStarted: Boolean? = null
         var success = false
-        var rollbackComplete = true
-        var bridgesReady = true
-        var preferenceCommitAttempted = false
-        val oldPreferences = snapshotPreferences(preferences.all)
+        val bridge = (service.application as SyncthingApp).safBridge
         try {
-            if (!extracted.mkdirs()) throw IOException("Could not create import staging directory")
+            if (!extracted.mkdirs()) throw IOException("Cannot create import staging directory")
             val password = preferences.getString(Constants.PREF_BACKUP_PASSWORD, "") ?: ""
             val zipFile = openZip(zipFilePath, password)
             validateZipEntryNames(zipFile)
             REQUIRED_BACKUP_FILES.forEach { name ->
-                if (zipFile.getFileHeader(name) == null) throw IOException("Required file missing from ZIP: $name")
+                if (zipFile.getFileHeader(name) == null) throw IOException("Missing backup entry")
             }
             zipFile.extractAll(extracted.absolutePath)
             ensureExtractedTreeIsContained(extracted)
-            validateExtractedImport(extracted)
-
-            val importedPreferences = readImportedPreferences(
+            val incoming = validateExtractedImport(extracted)
+            val imported = readImportedPreferences(
                 File(extracted, Constants.SHARED_PREFS_FILE),
                 preferences.getString(Constants.PREF_BACKUP_REL_PATH_TO_ZIP, DEFAULT_BACKUP_REL_PATH)
                     ?: DEFAULT_BACKUP_REL_PATH,
-                preferences.getString(Constants.PREF_BACKUP_PASSWORD, "") ?: "",
-            )
+                password,
+            ).toMutableMap()
+            // Commit the local attribution namespace with the new preferences.
+            // A crash before imported() must not apply old automatic pauses.
+            imported[ConditionalPauses.CONFIG_EPOCH] = UUID.randomUUID().toString()
 
-            Log.d(TAG, "importConfig BEGIN")
-            bridgesWereStarted = service.pauseSafBridgesForConfigImport()
-            if (service.currentState != State.DISABLED) {
+            // Wait for the actual process exit before cutting off bridge observers.
+            // Capture snapshots only after in-flight writes have reached a safe boundary.
+            if (service.currentState != State.DISABLED || service.stopping) {
                 service.shutdownToStateBlocking(State.DISABLED)
             }
-
-            val databaseStaged = File(extracted, INDEX_DB_FOLDER)
-                .takeIf { it.isDirectory }
-            val replacements = listOf(
-                ConfigBackupTransactions.Replacement(File(extracted, Constants.CONFIG_FILE), Constants.getConfigFile(service)),
-                ConfigBackupTransactions.Replacement(File(extracted, Constants.PRIVATE_KEY_FILE), Constants.getPrivateKeyFile(service)),
-                ConfigBackupTransactions.Replacement(File(extracted, Constants.PUBLIC_KEY_FILE), Constants.getPublicKeyFile(service)),
-                ConfigBackupTransactions.Replacement(File(extracted, Constants.HTTPS_CERT_FILE), Constants.getHttpsCertFile(service)),
-                ConfigBackupTransactions.Replacement(File(extracted, Constants.HTTPS_KEY_FILE), Constants.getHttpsKeyFile(service)),
-                ConfigBackupTransactions.Replacement(databaseStaged, Constants.getIndexDbFolder(service)),
-            )
-            success = ConfigBackupTransactions.replaceAll(
-                replacements = replacements,
-                backupDir = File(importDir, "previous"),
-                commit = {
-                    preferenceCommitAttempted = true
-                    if (applyPreferences(importedPreferences)) {
-                        true
-                    } else {
-                        if (!restorePreferences(oldPreferences)) rollbackComplete = false
-                        false
-                    }
-                },
-                onRollbackFailure = { rollbackComplete = false },
-            )
-            if (!success && preferenceCommitAttempted) {
-                if (!restorePreferences(oldPreferences)) rollbackComplete = false
+            bridgesWereStarted = service.pauseSafBridgesForConfigImport()
+            checkpoint("paused", -1)
+            if (!bridge.awaitImportBoundary()) {
+                unsafeImport = true
+                return false
+            }
+            withConfigLock {
+                if (!bridge.prepareImportedMappings(imported, incoming)) {
+                    unsafeImport = true
+                    return@withConfigLock
+                }
+                val oldPreferences = snapshotPreferences(preferences.all)
+                // A missing mount, pending SAF grant or root-only folder can hide a valid
+                // marker from the app UID. Never reset the entire index on that evidence.
+                try {
+                    success = journal.install(extracted, oldPreferences, { applyPreferences(imported) }, checkpoint)
+                    if (success) ConditionalPauses.imported(service)
+                } finally {
+                    safeToResume = journal.recover(::restorePreferences, checkpoint)
+                }
             }
         } catch (e: Exception) {
-            Log.e(TAG, "importConfig: Staging or applying backup failed", e)
-            if (preferenceCommitAttempted && !restorePreferences(oldPreferences)) {
-                rollbackComplete = false
-            }
+            Log.w(TAG, "Import failed kind=${e.javaClass.simpleName}")
         } finally {
-            // Resume from the final on-disk/preferences state: committed import on success,
-            // restored old configuration after a rolled-back failure.
-            if (rollbackComplete) {
-                bridgesWereStarted?.let {
+            val wasStarted = bridgesWereStarted
+            if (wasStarted != null) {
+                if (safeToResume) {
                     try {
-                        service.resumeSafBridgesAfterConfigImport(it)
-                    } catch (e: Exception) {
-                        bridgesReady = false
-                        Log.e(TAG, "importConfig: Failed to resume bridges from final import state", e)
+                        service.resumeSafBridgesAfterConfigImport(wasStarted)
+                    } catch (_: Exception) {
+                        safeToResume = false
                     }
                 }
-            } else {
-                Log.e(TAG, "importConfig: Rollback incomplete; leaving bridges/core stopped to protect data")
-            }
-            val previousFiles = File(importDir, "previous")
-            val mustKeepRollbackFiles = previousFiles.exists() &&
-                previousFiles.list()?.isNotEmpty() != false
-            extracted.deleteRecursively()
-            if (mustKeepRollbackFiles) {
-                Log.e(TAG, "importConfig: Preserving rollback files in ${previousFiles.absolutePath}")
-            } else {
-                importDir.deleteRecursively()
-            }
-            if (success) {
-                try {
-                    cleanupImportedFolderDatabases()
-                } catch (e: Exception) {
-                    Log.e(TAG, "importConfig: Failed to cleanup invalid folder databases", e)
+                if (!safeToResume) {
+                    unsafeImport = true
+                    Log.e(TAG, "Import recovery pending, leaving bridges and core stopped")
                 }
             }
-            if (rollbackComplete && bridgesReady && bridgesWereStarted != null) {
-                try {
-                    restartIfRunConditionsApply()
-                } catch (e: Exception) {
-                    Log.e(TAG, "importConfig: Failed to restart core from final import state", e)
-                }
-            }
+            importDir.deleteRecursively()
         }
-        return success
+        return success && safeToResume
     }
 
     /**
@@ -262,56 +278,11 @@ class ConfigBackupManager(private val service: SyncthingService,
      * Default: /storage/emulated/0/backups/syncthing/config.zip
      */
     private val backupZipFile: File
-        get() {
-            var relPathToZip = preferences.getString(Constants.PREF_BACKUP_REL_PATH_TO_ZIP, DEFAULT_BACKUP_REL_PATH) ?: DEFAULT_BACKUP_REL_PATH
-            // NOTE: somehow we get empty string from the prefs, which crashes the app, use default when that happens
-            // TODO: figure out where the empty string is coming from and fix that
-            if (relPathToZip.isEmpty()) {
-                relPathToZip = DEFAULT_BACKUP_REL_PATH
-            }
-            return File(Environment.getExternalStorageDirectory(), relPathToZip)
-        }
-
-    private fun restartIfRunConditionsApply() {
-        if (service.shouldRunAfterRestart()) {
-            service.launchStartupTaskOnMainThread(SyncthingRunnable.Command.main)
-        }
-    }
-
-    private fun cleanupImportedFolderDatabases() {
-        val configXml = ConfigXml(service)
-        try {
-            configXml.loadConfig()
-        } catch (e: ConfigXml.OpenConfigException) {
-            Log.w(TAG, "importConfig: Unable to parse imported config for DB cleanup")
-            return
-        }
-
-        val folders = configXml.folders
-        if (folders.isEmpty()) {
-            return
-        }
-
-        for (folder in folders) {
-            if (folder.id.isNullOrEmpty()) {
-                continue
-            }
-
-            val folderPath: File? = folder.path?.takeIf { it.isNotEmpty() }?.let { File(it) }
-            val folderPathMissing = folderPath == null || !folderPath.isDirectory
-
-            val markerName = folder.markerName.ifEmpty { Constants.FILENAME_STFOLDER }
-            val markerMissing = folderPathMissing ||
-                    (folderPath != null && !File(folderPath, markerName).exists())
-
-            if (folderPathMissing || markerMissing) {
-                Log.i(TAG, "importConfig: Folder path or marker missing for folder id \"" + folder.id + "\". Resetting Syncthing database.")
-                SyncthingRunnable(service, SyncthingRunnable.Command.resetdatabase)
-                    .run(returnStdOut = false)
-                break
-            }
-        }
-    }
+        get() = resolveBackupFile(
+            Environment.getExternalStorageDirectory(),
+            service.packageName,
+            preferences.getString(Constants.PREF_BACKUP_REL_PATH_TO_ZIP, DEFAULT_BACKUP_REL_PATH),
+        ) { service.getExternalFilesDir(null) }
 
     private fun openZip(path: File, password: String): ZipFile {
         val zip = if (password.isEmpty()) ZipFile(path) else ZipFile(path, password.toCharArray())
@@ -322,13 +293,17 @@ class ConfigBackupManager(private val service: SyncthingService,
     }
 
     private fun validateZipEntryNames(zip: ZipFile) {
+        val seen = HashSet<String>()
         for (header in zip.fileHeaders) {
             val name = header.fileName.replace('\\', '/')
-            val segments = name.split('/')
+            val normalized = name.removeSuffix("/")
+            val segments = normalized.split('/')
+            // A link may escape the staging tree before the post-extraction check.
+            val fileType = header.externalFileAttributes?.getOrNull(3)?.toInt()?.and(0xf0)
             if (name.startsWith('/') || Regex("^[A-Za-z]:").containsMatchIn(name) ||
-                segments.any { it == ".." }
+                fileType == 0xa0 || !seen.add(normalized) || segments.any { it in setOf("", ".", "..") }
             ) {
-                throw IOException("Unsafe path in backup archive: ${header.fileName}")
+                throw IOException("Unsafe path in backup archive")
             }
         }
     }
@@ -336,43 +311,28 @@ class ConfigBackupManager(private val service: SyncthingService,
     private fun ensureExtractedTreeIsContained(root: File) {
         val canonicalRoot = root.canonicalFile.toPath()
         root.walkTopDown().forEach { entry ->
-            if (!entry.canonicalFile.toPath().startsWith(canonicalRoot)) {
-                throw IOException("Extracted path escaped staging directory: ${entry.name}")
+            if (Files.isSymbolicLink(entry.toPath()) || !entry.canonicalFile.toPath().startsWith(canonicalRoot)) {
+                throw IOException("Unsafe extracted backup entry")
             }
         }
     }
 
-    private fun validateExtractedImport(extracted: File) {
+    private fun validateDatabase(database: File) {
+        val main = File(database, "main.db")
+        if (!database.isDirectory || Files.isSymbolicLink(database.toPath()) ||
+            !main.isFile || Files.isSymbolicLink(main.toPath()) || main.length() == 0L || !main.canRead()) {
+            throw IOException("Incomplete or inaccessible index database")
+        }
+    }
+
+    private fun validateExtractedImport(extracted: File): List<BackupConfig.Folder> {
         REQUIRED_BACKUP_FILES.forEach { name ->
             val file = File(extracted, name)
-            if (!file.isFile || file.length() == 0L) {
-                throw IOException("Required backup file is missing or empty: $name")
-            }
+            if (!file.isFile || file.length() == 0L) throw IOException("Missing backup entry")
         }
         val database = File(extracted, INDEX_DB_FOLDER)
-        if (database.exists() && !database.isDirectory) {
-            throw IOException("Backup index database is not a directory")
-        }
-        validateConfigXml(File(extracted, Constants.CONFIG_FILE))
-        // Deserialize before touching any live file or preference.
-        readImportedPreferences(
-            File(extracted, Constants.SHARED_PREFS_FILE),
-            preferences.getString(Constants.PREF_BACKUP_REL_PATH_TO_ZIP, DEFAULT_BACKUP_REL_PATH)
-                ?: DEFAULT_BACKUP_REL_PATH,
-            preferences.getString(Constants.PREF_BACKUP_PASSWORD, "") ?: "",
-        )
-    }
-
-    private fun validateConfigXml(file: File) {
-        val factory = DocumentBuilderFactory.newInstance()
-        factory.isXIncludeAware = false
-        factory.isExpandEntityReferences = false
-        factory.setFeature(javax.xml.XMLConstants.FEATURE_SECURE_PROCESSING, true)
-        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
-        val root = factory.newDocumentBuilder().parse(file).documentElement
-        if (root.tagName != "configuration") {
-            throw IOException("Backup config.xml has an unexpected root element")
-        }
+        if (database.exists()) validateDatabase(database)
+        return BackupConfig.read(File(extracted, Constants.CONFIG_FILE), requireLoadable = true)
     }
 
     private fun readImportedPreferences(
@@ -385,7 +345,7 @@ class ConfigBackupManager(private val service: SyncthingService,
         val result = LinkedHashMap<String, Any>()
         for ((rawKey, value) in raw) {
             val key = rawKey as? String ?: throw IOException("Invalid preference key in backup")
-            if (key in DEPRECATED_PREFERENCES || key in CACHED_PREFERENCES) {
+            if (!isUserPreference(key)) {
                 logV("importConfig: Ignoring obsolete/cache pref '$key'.")
                 continue
             }
@@ -399,6 +359,18 @@ class ConfigBackupManager(private val service: SyncthingService,
                 }
                 else -> Log.w(TAG, "importConfig: Ignoring unsupported preference type for '$key'")
             }
+        }
+        SmartPreferences.sanitizeImport(result)
+        // Old schedule values must still be safe to read when smart sync is switched off.
+        for ((key, range) in mapOf(
+            Constants.PREF_SYNC_DURATION_MINUTES to 1..1440,
+            Constants.PREF_SLEEP_INTERVAL_MINUTES to 1..30240,
+        )) {
+            val minutes = (result[key] as? String)?.toIntOrNull()
+            if (minutes == null || minutes !in range) result.remove(key)
+        }
+        if (result[Constants.PREF_RUN_ON_TIME_SCHEDULE] !is Boolean) {
+            result.remove(Constants.PREF_RUN_ON_TIME_SCHEDULE)
         }
         // Keep the destination's backup location and password, not the values from the source.
         result[Constants.PREF_BACKUP_REL_PATH_TO_ZIP] = backupPath
@@ -415,22 +387,26 @@ class ConfigBackupManager(private val service: SyncthingService,
             }
         }.toMap()
 
-    private fun applyPreferences(values: Map<String, Any>): Boolean =
-        writePreferences(preferences.edit().clear(), values)
+    private fun applyPreferences(values: Map<String, Any>): Boolean = writePreferences(values)
 
     private fun restorePreferences(values: Map<String, Any>): Boolean {
-        val restored = writePreferences(preferences.edit().clear(), values)
+        val restored = writePreferences(values)
         if (!restored) {
             Log.e(TAG, "importConfig: Failed to restore pre-import preferences")
         }
         return restored
     }
 
-    private fun writePreferences(
-        editor: SharedPreferences.Editor,
-        values: Map<String, Any>,
-    ): Boolean {
+    private fun writePreferences(values: Map<String, Any>): Boolean {
+        // Do not call clear() and put back a sampled value. The local operator
+        // can issue STOP even while the import or its rollback is committing.
+        val editor = preferences.edit()
+        val forceKey = Constants.PREF_BTNSTATE_FORCE_START_STOP
+        for (key in preferences.all.keys) {
+            if (key != forceKey && key !in values) editor.remove(key)
+        }
         for ((key, value) in values) {
+            if (key == forceKey) continue
             when (value) {
                 is Boolean -> editor.putBoolean(key, value)
                 is String -> editor.putString(key, value)
@@ -448,6 +424,29 @@ class ConfigBackupManager(private val service: SyncthingService,
     companion object {
         private const val TAG = "ConfigBackupManager"
         private const val INDEX_DB_FOLDER = "index-v2"
+
+        internal fun resolveBackupFile(
+            storageRoot: File,
+            packageName: String,
+            configuredPath: String?,
+            initializeExternalFiles: () -> File?,
+        ): File {
+            val relative = configuredPath?.takeIf { it.isNotEmpty() } ?: DEFAULT_BACKUP_REL_PATH
+            val target = File(storageRoot, relative)
+            // Only Android can provision the package directory on scoped storage.
+            // Keep the configured destination even if the volume is unavailable.
+            if (relative.startsWith("Android/data/$packageName/files/") && ".." !in relative.split('/')) {
+                initializeExternalFiles()
+            }
+            return target
+        }
+
+        private val importLock = Any()
+        @Volatile private var importing = false
+
+        internal fun validateConfigXml(file: File) {
+            BackupConfig.read(file)
+        }
 
         private val REQUIRED_BACKUP_FILES = listOf(
             Constants.CONFIG_FILE,
@@ -473,7 +472,18 @@ class ConfigBackupManager(private val service: SyncthingService,
             Constants.PREF_LAST_BINARY_VERSION,
             Constants.PREF_LOCAL_DEVICE_ID,
             Constants.PREF_LAST_RUN_TIME,
+            Constants.PREF_LAST_CORE_RUN_AS_ROOT,
         )
+
+        // Import rolls back from the unfiltered local snapshot. A source device's process
+        // identity, force button and timestamps never describe the destination service.
+        private fun isUserPreference(key: String): Boolean =
+            key !in DEPRECATED_PREFERENCES && key !in CACHED_PREFERENCES &&
+                key != ConditionalPauses.CONFIG_EPOCH &&
+                !key.startsWith(SharedPreferencesSnapshotStore.STATE_PREFIX)
+
+        internal fun userPreferences(values: Map<String, *>): Map<String, *> =
+            values.filterKeys(::isUserPreference)
 
         /**
          * Default relative path of the backup zip below the external storage root.

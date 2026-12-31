@@ -1055,4 +1055,28 @@
 
     <string name="hide_from_recents_title">Ocultar dos aplicativos recentes</string>
     <string name="hide_from_recents_summary">Oculta o aplicativo da lista de tarefas recentes enquanto a sincronização em segundo plano continua. Você pode abri-lo pelo iniciador de aplicativos ou pela notificação.</string>
+
+    <!-- Smart sync -->
+    <string name="smart_title">Sincronização inteligente</string>
+    <string name="smart_summary">Sincroniza quando os arquivos mudam e procura alterações periodicamente. O mecanismo entra em repouso quando está ocioso.</string>
+    <string name="smart_schedule_paused">A sincronização inteligente pausa este agendamento. Desative-a para restaurar estas configurações.</string>
+    <string name="smart_wifi">Procurar alterações ao se conectar às redes Wi-Fi selecionadas</string>
+    <string name="smart_charging">Ignorar o nível mínimo da bateria durante o carregamento</string>
+    <string name="smart_once">Sincronizar uma vez</string>
+    <string name="smart_debounce">Espera após alterações locais (s)</string>
+    <string name="smart_idle">Ociosidade antes do repouso (s)</string>
+    <string name="smart_interval">Intervalo de verificação remota (min)</string>
+    <string name="smart_offline">Espera por outros dispositivos (min)</string>
+    <string name="smart_battery">Nível mínimo da bateria (%)</string>
+    <string name="smart_restore">Restaurar valores padrão</string>
+    <string name="smart_waiting">Aguardando as condições de execução</string>
+    <string name="smart_low_battery">Sincronização pausada devido à bateria fraca</string>
+    <string name="smart_incomplete">Sincronização incompleta</string>
+    <string name="smart_accepted">Sincronização solicitada</string>
+    <string name="smart_blocked">As condições de execução impedem a sincronização</string>
+    <string name="smart_no_folders">Nenhuma pasta compartilhada disponível</string>
+    <string name="smart_sleeping">Mecanismo de sincronização em repouso</string>
+    <string name="smart_running">Procurando alterações e sincronizando</string>
+    <string name="saf_import_unsafe">Importação pausada. Restaure o acesso à pasta SAF original e aguarde até que as alterações pendentes sejam salvas. Depois, tente de novo.</string>
+    <string name="saf_remap_unsafe">Esta pasta tem alterações pendentes. Autorize novamente o acesso à pasta original e aguarde até que as alterações sejam salvas.</string>
 </resources>

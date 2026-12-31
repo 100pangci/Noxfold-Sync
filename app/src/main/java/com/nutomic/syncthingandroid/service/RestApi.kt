@@ -52,13 +52,17 @@ import java.util.concurrent.Executors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.decodeFromString
@@ -90,6 +94,8 @@ class RestApi(
 
     companion object {
         private const val TAG = "RestApi"
+        private const val SCAN_TIMEOUT_MS = 120_000L
+        private const val SHUTDOWN_TIMEOUT_MS = 2_000L
 
         /**
          * The versioning cleanup workaround is triggered every Nth app start to save resources.
@@ -141,15 +147,18 @@ class RestApi(
     }
 
     private val context: Context = context
-    private var url: URL = url
+    @Volatile private var url: URL = url
 
     /**
      * Scope for fire-and-forget requests and the legacy callback API. Callbacks are
      * delivered on the main thread like Volley did (phase6a); tests may inject a scope
      * for deterministic delivery.
      */
-    private val restScope: CoroutineScope =
+    private val ownerScope: CoroutineScope =
         scope ?: CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val restScope = CoroutineScope(
+        ownerScope.coroutineContext + SupervisorJob(ownerScope.coroutineContext[Job])
+    )
 
     private val httpsCertFile: File = Constants.getHttpsCertFile(context)
 
@@ -171,7 +180,8 @@ class RestApi(
     /**
      * Results cached from systemInfo.
      */
-    private var localDeviceId: String? = null
+    @Volatile private var localDeviceId: String? = null
+    @Volatile private var coreStartedAt: String? = null
     private var urVersionMax: Int? = null
 
     /**
@@ -218,7 +228,8 @@ class RestApi(
     private var lastOnlineDeviceCount = 0
     private var lastTotalSyncCompletion = -1
 
-    private var hasShutdown = false
+    @Volatile private var hasShutdown = false
+    @Volatile private var shutdownRequest: Job? = null
 
     private val executorService: ExecutorService = Executors.newSingleThreadExecutor()
 
@@ -234,6 +245,92 @@ class RestApi(
         private set
 
     private var config: Config? = null
+
+    @Volatile private var probe: SmartProbe? = null
+    @Volatile internal var onSmartIndexed: ((String, kotlinx.serialization.json.JsonArray, Long?) -> Unit)? = null
+    @Volatile var onSmartActivity: ((String?) -> Unit)? = null
+    var smartMonitoring: Boolean
+        get() = probe != null
+        set(enabled) {
+            if (enabled == smartMonitoring || hasShutdown) return
+            probe = if (enabled) SmartProbe() else null
+            refreshSmartScope()
+        }
+
+    val smartRevision: Long get() = probe?.revision ?: -1L
+    val smartProgress: Long get() = probe?.progress ?: 0L
+
+    private fun refreshSmartScope() {
+        val session = probe ?: return
+        session.configure(synchronized(configLock) { SmartTarget.from(config, localDeviceId) })
+    }
+
+    internal fun recordSmartEvent(event: Event) {
+        if (probe?.event(event) == true) onSmartActivity?.invoke(event.type)
+    }
+
+    private fun smartClient(scan: Boolean): ApiClient {
+        val target = url
+        val timeout = if (scan) SCAN_TIMEOUT_MS else 5_000L
+        return clients.getOrPut("smart/$timeout/$target") {
+            // Retrying a timed-out db/scan can enqueue another copy of the same work.
+            // Avoid logging URL parameters (ids and relative paths).
+            ApiClient(httpsCertFile, target, apiKey, maxAttempts = 1, timeoutMs = timeout, logFailures = false)
+        }
+    }
+
+    suspend fun smartProbe(): SmartEvidence = withContext(Dispatchers.IO) {
+        val session = probe ?: return@withContext SmartEvidence(SmartEvidence.State.FAILED)
+        val client = smartClient(scan = false)
+        val evidence = session.read(coreStartedAt, client::get)
+        if (!hasShutdown && probe === session) evidence else SmartEvidence(SmartEvidence.State.FAILED)
+    }
+
+    /** A successful POST acknowledges a scan only. It says nothing about peer completion. */
+    suspend fun smartScan(folderId: String, sub: String? = null): Boolean {
+        val session = probe ?: return false
+        if (folderId.isBlank() || findFolderReadonly(folderId)?.paused != false) return false
+        if (sub != null && (sub.isBlank() || sub.startsWith('/') ||
+                sub.split('/').any { it == ".." || it == "." || it.isEmpty() })) return false
+        val params = mutableMapOf("folder" to folderId)
+        if (sub != null) params["sub"] = sub
+        val ticket = session.scanStarted()
+        var ok = false
+        try {
+            ok = withTimeoutOrNull(SCAN_TIMEOUT_MS) {
+                withContext(Dispatchers.IO) {
+                    if (hasShutdown || probe !== session) return@withContext false
+                    smartClient(scan = true).post(ApiClient.URI_DB_SCAN, params)
+                    !hasShutdown && probe === session
+                }
+            } == true
+            return ok
+        } catch (_: IOException) {
+            return false
+        } finally {
+            session.scanFinished(folderId, ok, sub, ticket)
+            if (probe === session) onSmartActivity?.invoke(null)
+        }
+    }
+
+    /** Called by the scheduler after the final generation, policy and SAF checks. */
+    suspend fun confirmSmartCompletion(evidence: SmartEvidence, current: () -> Boolean = { true }) {
+        val bridge = (context.applicationContext as SyncthingApp).safBridge
+        // The preceding script may have changed another folder or the session.
+        // Consume only the action about to be handed off. Keep the rest for revalidation.
+        for (id in evidence.completeFolders) {
+            if (!current() || hasShutdown || smartRevision != evidence.revision) return
+            val folder = findFolderReadonly(id) ?: continue
+            if (folder.paused || !bridge.writebackConfirmed(folder.path)) continue
+            val device = probe?.takeCompletions(evidence, setOf(id))?.get(id) ?: continue
+            if (folder.getDevice(device) == null) continue
+            localCompletion.setRemoteIndexUpdated(id, false)
+            // A successful handoff must finish before shutdown cancels the API scope.
+            withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
+                onFolderSyncCompleted(folder, "idle", device)
+            }
+        }
+    }
 
     init {
         val app = context.applicationContext as SyncthingApp
@@ -320,6 +417,7 @@ class RestApi(
         }, { })
         getSystemStatus { info ->
             localDeviceId = info.myID
+            coreStartedAt = info.startTime
             urVersionMax = info.urVersionMax
             synchronized(asyncQueryCompleteLock) {
                 asyncQuerySystemStatusComplete = true
@@ -335,9 +433,11 @@ class RestApi(
         ) {
             LogV("Reading config from REST completed. Syncthing version is $version")
             // Tell SyncthingService it can transition to State.ACTIVE.
+            if (hasShutdown) return
+            refreshSmartScope()
             onApiAvailableListener.onApiAvailable()
 
-            triggerVersioningCleanupIfNecessary()
+            if (!smartMonitoring) triggerVersioningCleanupIfNecessary()
         }
     }
 
@@ -367,20 +467,29 @@ class RestApi(
     }
 
     fun reloadConfig() {
-        apiGet(ApiClient.URI_CONFIG, null, { result ->
-            onReloadConfigComplete(result)
-        }, { })
+        // A ConfigSaved notification can arrive before the POST response. Read it
+        // in order with edits so an old GET cannot overwrite a later manual pause.
+        restScope.launch {
+            try {
+                reloadConfigAndWait()
+                pauseMonitor?.let { applyCustomRunConditions(it) }
+            } catch (_: IOException) {
+                Log.w(TAG, "Config refresh deferred")
+            }
+        }
     }
 
-    private fun onReloadConfigComplete(configResult: String) {
-        val configParseSuccess: Boolean
-        synchronized(configLock) {
-            config = jsonCodec.decodeFromString(configResult)
-            configParseSuccess = config != null
-        }
-        if (!configParseSuccess) {
-            throw RuntimeException("config is null: $configResult")
-        }
+    internal suspend fun reloadConfigAndWait() = ConditionalPauses.writes.withLock {
+        if (hasShutdown) return@withLock
+        val result = clientFor(url).get(ApiClient.URI_CONFIG)
+        if (!hasShutdown) onReloadConfigComplete(result, reconcile = true)
+    }
+
+    private fun onReloadConfigComplete(configResult: String, reconcile: Boolean = false) {
+        val parsed = jsonCodec.decodeFromString<Config>(configResult)
+        if (reconcile) ConditionalPauses.reconcile(context, parsed.folders, parsed.devices)
+        synchronized(configLock) { config = parsed }
+        refreshSmartScope()
         Log.d(TAG, "onReloadConfigComplete: Successfully parsed configuration.")
         val confirmedLocalDiscovery = synchronized(configLock) { config?.options?.localAnnounceEnabled }
         if (!hasShutdown && confirmedLocalDiscovery != null) {
@@ -617,6 +726,10 @@ class RestApi(
             Log.d(TAG, "rescanFolderByPath: No configured folder at '$folderPath', skipping")
             return
         }
+        if (smartMonitoring) {
+            restScope.launch { smartScan(folderId) }
+            return
+        }
         Log.d(TAG, "rescanFolderByPath: '$folderPath' -> folder '$folderId'")
         apiPost(ApiClient.URI_DB_SCAN, params("folder" to folderId))
     }
@@ -650,7 +763,8 @@ class RestApi(
         synchronized(configLock) {
             jsonConfig = jsonCodec.encodeToString(config)
         }
-        apiPost(ApiClient.URI_SYSTEM_CONFIG, null, jsonConfig)
+        probe?.invalidateConfig()
+        apiPost(ApiClient.URI_SYSTEM_CONFIG, null, jsonConfig, onSuccess = { refreshSmartScope() })
         url = webGuiUrl
         onConfigChangedListener.onConfigChanged()
     }
@@ -659,14 +773,32 @@ class RestApi(
      * Posts shutdown request.
      * This will cause SyncthingNative to exit and not restart.
      */
+    @Synchronized
     fun shutdown() {
+        if (hasShutdown) return
         hasShutdown = true
+        probe = null
+        onSmartActivity = null
+        onSmartIndexed = null
+        restScope.cancel()
         executorService.shutdownNow()
+        val address = url
+        shutdownRequest = ownerScope.launch(Dispatchers.IO) {
+            try {
+                withTimeoutOrNull(SHUTDOWN_TIMEOUT_MS) {
+                    ApiClient(httpsCertFile, address, apiKey, maxAttempts = 1,
+                        timeoutMs = SHUTDOWN_TIMEOUT_MS, logFailures = false)
+                        .post(ApiClient.URI_SYSTEM_SHUTDOWN)
+                }
+            } catch (_: IOException) {
+                // A normal core shutdown may close the connection before the response.
+            }
+        }
         // Util.killProcess polls via "ps" and must not run on the main thread. Cleaning up a
         // stale versioning "find" helper has no ordering dependency with the shutdown POST.
         // The helper is a child of the syncthing core, so in root mode it runs as root too
         // and both ps and kill must go through the root shell.
-        restScope.launch(Dispatchers.IO) {
+        ownerScope.launch(Dispatchers.IO) {
             // Under root, a bare "find" name match would signal every find process on the
             // system. Narrow it down to instances operating on OUR folder paths - the
             // core spawns the versioning helper with the folder as its search root, which
@@ -685,7 +817,12 @@ class RestApi(
                 Util.killProcess(VERSIONING_CLEANUP_PROCESS_NAME)
             }
         }
-        apiPost(ApiClient.URI_SYSTEM_SHUTDOWN)
+    }
+
+    /** Drain the one-shot POST before the GUI port may be reused by another core. */
+    suspend fun awaitShutdown() {
+        val job = shutdownRequest ?: return
+        if (withTimeoutOrNull(SHUTDOWN_TIMEOUT_MS) { job.join() } == null) job.cancel()
     }
 
     val folders: List<Folder>
@@ -760,12 +897,14 @@ class RestApi(
     }
 
     /** Adds/replaces a folder and waits until Syncthing accepts the new config. */
-    suspend fun addFolderAndWait(folder: Folder) {
+    suspend fun addFolderAndWait(folder: Folder) = ConditionalPauses.writes.withLock {
         val updated = copyConfigForEdit()
         val folders = updated.folders ?: throw IOException("Syncthing config has no folder list")
         folders.removeAll { it.id == folder.id }
         folders.add(deepCopy(folder))
-        postConfigAndWait(updated)
+        val batch = ConditionalPauses.Batch(context)
+        batch.removed(Constants.PREF_OBJECT_PREFIX_FOLDER + folder.id)
+        postConfigAndWait(updated, batch)
     }
 
     /** Replaces a folder and waits until Syncthing accepts the new config. */
@@ -777,14 +916,25 @@ class RestApi(
      * Removes a folder only after the core has acknowledged the config. The in-memory config
      * remains unchanged on REST failure, allowing the UI to keep the bridge and its data.
      */
-    suspend fun removeFolderAndWait(id: String) {
+    suspend fun removeFolderAndWait(id: String) = ConditionalPauses.writes.withLock {
         val updated = copyConfigForEdit()
         val folders = updated.folders ?: throw IOException("Syncthing config has no folder list")
         folders.removeAll { it.id == id }
-        postConfigAndWait(updated)
+        val batch = ConditionalPauses.Batch(context)
+        batch.removed(Constants.PREF_OBJECT_PREFIX_FOLDER + id)
+        postConfigAndWait(updated, batch)
         PreferenceManager.getDefaultSharedPreferences(context).edit()
             .remove(ShareActivity.PREF_FOLDER_SAVED_SUBDIRECTORY + id)
             .apply()
+    }
+
+    internal suspend fun removeDeviceAndWait(id: String) = ConditionalPauses.writes.withLock {
+        val updated = copyConfigForEdit()
+        val devices = updated.devices ?: throw IOException("Syncthing config has no device list")
+        devices.removeAll { it.deviceID == id }
+        val batch = ConditionalPauses.Batch(context)
+        batch.removed(Constants.PREF_OBJECT_PREFIX_DEVICE + id)
+        postConfigAndWait(updated, batch)
     }
 
     private fun copyConfigForEdit(): Config = synchronized(configLock) {
@@ -792,16 +942,21 @@ class RestApi(
         deepCopy(current)
     }
 
-    private suspend fun postConfigAndWait(updated: Config) {
+    private suspend fun postConfigAndWait(updated: Config, batch: ConditionalPauses.Batch? = null) {
+        if (hasShutdown) throw IOException("Core is stopping")
         val currentUrl = url
+        probe?.invalidateConfig()
         clientFor(currentUrl).post(
             ApiClient.URI_SYSTEM_CONFIG,
             body = jsonCodec.encodeToString(updated),
         )
+        batch?.confirmed()
         synchronized(configLock) {
+            // Folder and device writes never edit the GUI endpoint. Keep the
+            // active connection, which may differ from the advertised address.
             config = updated
-            url = webGuiUrl
         }
+        refreshSmartScope()
         onConfigChangedListener.onConfigChanged()
     }
 
@@ -1332,7 +1487,7 @@ class RestApi(
                 }
 
                 val cachedFolderStatus = cacheEntry.cachedFolderStatus
-                if (cachedFolderStatus.remoteIndexUpdated) {
+                if (!smartMonitoring && cachedFolderStatus.remoteIndexUpdated) {
                     localCompletion.setRemoteIndexUpdated(folderId, false)
                     planOnFolderSyncCompleted = true
                 }
@@ -1377,6 +1532,8 @@ class RestApi(
         }
     }
 
+    internal var completionScript: (String, Array<String>) -> Unit = Util::runScriptSet
+
     fun onFolderSyncCompleted(folder: Folder, folderState: String?, deviceId: String?) {
         Log.d(TAG, "onFolderSyncCompleted: Completed folder=[${folder.id}]")
 
@@ -1386,7 +1543,7 @@ class RestApi(
             Constants.DYN_PREF_OBJECT_FOLDER_RUN_SCRIPT(folder.id), false
         )
         if (folderRunScriptEnabled) {
-            Util.runScriptSet(
+            completionScript(
                 folder.path + "/" + Constants.FILENAME_STFOLDER,
                 arrayOf("sync_complete")
             )
@@ -1496,64 +1653,64 @@ class RestApi(
      * Event triggered by [RunConditionMonitor] routed here through [SyncthingService].
      */
     fun applyCustomRunConditions(runConditionMonitor: RunConditionMonitor) {
-        synchronized(configLock) {
-            var configChanged = false
-
-            // Check if the config has been loaded.
-            val config = config
-            if (config == null) {
-                Log.w(TAG, "applyCustomRunConditions: config is not ready yet.")
-                return
-            }
-
-            // Check if the folders are available from config.
-            if (config.folders != null) {
-                for (folder in config.folders!!) {
-                    val folderPrefixAndId = Constants.PREF_OBJECT_PREFIX_FOLDER + folder.id
-                    val shouldPause = runConditionMonitor.getCustomSyncConditionsPause(folderPrefixAndId)
-                    if (shouldPause == null) {
-                        continue
-                    }
-                    LogV("applyCustomRunConditions: f(${folder.label})=${if (!shouldPause) "1" else "0"}")
-                    if (folder.paused != shouldPause) {
-                        folder.paused = shouldPause
-                        Log.d(TAG, "applyCustomRunConditions: f(${folder.label})=${if (!shouldPause) ">1" else ">0"}")
-                        configChanged = true
-                    }
-                }
-            } else {
-                Log.d(TAG, "applyCustomRunConditions: config.folders is not ready yet.")
-                return
-            }
-
-            // Check if the devices are available from config.
-            if (config.devices != null) {
-                for (device in config.devices!!) {
-                    val devicePrefixAndId = Constants.PREF_OBJECT_PREFIX_DEVICE + device.deviceID
-                    val shouldPause = runConditionMonitor.getCustomSyncConditionsPause(devicePrefixAndId)
-                    if (shouldPause == null) {
-                        continue
-                    }
-                    LogV("applyCustomRunConditions: d(${device.name})=${if (!shouldPause) "1" else "0"}")
-                    if (device.paused != shouldPause) {
-                        device.paused = shouldPause
-                        Log.d(TAG, "applyCustomRunConditions: d(${device.name})=${if (!shouldPause) ">1" else ">0"}")
-                        configChanged = true
-                    }
-                }
-            } else {
-                Log.d(TAG, "applyCustomRunConditions: config.devices is not ready yet.")
-                return
-            }
-
-            if (configChanged) {
-                LogV("applyCustomRunConditions: Sending changed config ...")
-                sendConfig()
-            } else {
-                LogV("applyCustomRunConditions: No action was necessary.")
+        pauseMonitor = runConditionMonitor
+        if (!isConfigLoaded || hasShutdown) return
+        restScope.launch {
+            try {
+                applyPausesAndWait(runConditionMonitor)
+            } catch (_: IOException) {
+                Log.w(TAG, "Could not apply object run conditions")
+                if (!hasShutdown) runConditionMonitor.pauseWriteFailed(this@RestApi)
             }
         }
     }
+
+    private var pauseMonitor: RunConditionMonitor? = null
+
+    internal suspend fun applyPausesAndWait(monitor: RunConditionMonitor) =
+        ConditionalPauses.writes.withLock {
+            if (hasShutdown) return@withLock
+            val updated = copyConfigForEdit()
+            val batch = ConditionalPauses.Batch(context)
+            for (folder in updated.folders.orEmpty()) {
+                val key = Constants.PREF_OBJECT_PREFIX_FOLDER + folder.id
+                folder.paused = batch.automatic(key, folder.paused, monitor.pauseFor(key, folder.paused))
+            }
+            for (device in updated.devices.orEmpty()) {
+                if (device.deviceID == localDeviceId) continue
+                val key = Constants.PREF_OBJECT_PREFIX_DEVICE + device.deviceID
+                device.paused = batch.automatic(key, device.paused, monitor.pauseFor(key, device.paused))
+            }
+            if (batch.changed) postConfigAndWait(updated, batch)
+        }
+
+    internal suspend fun editFolderAndWait(folder: Folder, pause: Boolean?) =
+        ConditionalPauses.writes.withLock {
+            val updated = copyConfigForEdit()
+            val folders = updated.folders ?: throw IOException("Missing folders")
+            val latest = folders.firstOrNull { it.id == folder.id } ?: throw IOException("Missing folder")
+            val key = Constants.PREF_OBJECT_PREFIX_FOLDER + folder.id
+            val batch = ConditionalPauses.Batch(context)
+            val replacement = deepCopy(folder)
+            replacement.paused = batch.edited(key, latest.paused, pause, pauseMonitor?.getCustomSyncConditionsPause(key))
+            folders[folders.indexOf(latest)] = replacement
+            postConfigAndWait(updated, batch)
+        }
+
+    internal suspend fun editDeviceAndWait(device: Device, pause: Boolean?) =
+        ConditionalPauses.writes.withLock {
+            val updated = copyConfigForEdit()
+            val devices = updated.devices ?: throw IOException("Missing devices")
+            val latest = devices.firstOrNull { it.deviceID == device.deviceID }
+            val key = Constants.PREF_OBJECT_PREFIX_DEVICE + device.deviceID
+            val batch = ConditionalPauses.Batch(context)
+            val replacement = deepCopy(device)
+            replacement.paused = batch.edited(key, latest?.paused ?: device.paused, pause,
+                pauseMonitor?.getCustomSyncConditionsPause(key))
+            devices.removeAll { it.deviceID == device.deviceID }
+            devices.add(replacement)
+            postConfigAndWait(updated, batch)
+        }
 
     private fun setVersioningCleanupIntervalS(cleanupIntervalS: Int) {
         synchronized(configLock) {

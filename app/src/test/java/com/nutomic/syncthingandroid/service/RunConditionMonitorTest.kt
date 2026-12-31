@@ -6,14 +6,21 @@ import android.content.SharedPreferences
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.NetworkInfo
+import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.SystemClock
 import com.nutomic.syncthingandroid.util.PreferenceManager
+import com.nutomic.syncthingandroid.util.ConfigRouter
+import com.nutomic.syncthingandroid.util.ConfigXml
+import com.nutomic.syncthingandroid.util.JobUtils
 import androidx.test.core.app.ApplicationProvider
 import com.nutomic.syncthingandroid.R
 import com.nutomic.syncthingandroid.SyncthingApp
 import java.time.Duration
+import java.io.File
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -65,6 +72,7 @@ class RunConditionMonitorTest {
     @Before
     fun setUp() {
         prefs().edit().clear().commit()
+        JobUtils.runtime(app()).edit().clear().commit()
         shouldRunDecisions.set(0)
         lastShouldRun = false
     }
@@ -85,6 +93,183 @@ class RunConditionMonitorTest {
 
     private fun createMonitor() {
         monitor = RunConditionMonitor(app(), shouldRunListener, preconditionListener)
+    }
+
+    private val folderKey = Constants.PREF_OBJECT_PREFIX_FOLDER + "photos"
+    private val deviceKey = Constants.PREF_OBJECT_PREFIX_DEVICE + "nas"
+    private val keys = listOf(folderKey, deviceKey)
+
+    private fun startOnMobile() {
+        val cm = app().getSystemService(ConnectivityManager::class.java)!!
+        shadowOf(cm).setDefaultNetworkActive(true)
+        shadowOf(cm).setActiveNetworkInfo(ShadowNetworkInfo.newInstance(
+            NetworkInfo.DetailedState.CONNECTED, ConnectivityManager.TYPE_MOBILE, 0, true, true))
+        val caps = ShadowNetworkCapabilities.newInstance()
+        shadowOf(caps).addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
+        shadowOf(caps).addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        shadowOf(cm).setNetworkCapabilities(cm.activeNetwork!!, caps)
+        val edit = prefs().edit().putString(Constants.PREF_LOCAL_DEVICE_ID, "local")
+            .putBoolean(Constants.PREF_RUN_ON_MOBILE_DATA, true)
+        for (key in keys) {
+            edit.putBoolean(Constants.DYN_PREF_OBJECT_CUSTOM_SYNC_CONDITIONS(key), true)
+                .putBoolean(Constants.DYN_PREF_OBJECT_USE_WIFI_SSID_WHITELIST(key), true)
+                .putStringSet(Constants.DYN_PREF_OBJECT_SELECTED_WHITELIST_SSID(key), setOf("\"Home\""))
+        }
+        edit.commit()
+        Constants.getConfigFile(app()).writeText("""
+            <configuration version="37">
+              <folder id="photos" path="/fixture" type="sendreceive">
+                <device id="nas"/>
+                <paused>false</paused>
+              </folder>
+              <folder id="other" path="/paused" type="sendonly"><paused>true</paused></folder>
+              <device id="nas"><address>dynamic</address><paused>false</paused></device>
+              <device id="other"><address>dynamic</address><paused>true</paused></device>
+              <gui enabled="true" tls="true"><address>127.0.0.1:8384</address><apikey>test</apikey></gui>
+              <options><listenAddress>tcp://:22000</listenAddress></options>
+            </configuration>
+        """.trimIndent())
+        createMonitor()
+        assertTrue(lastShouldRun)
+        keys.forEach { assertEquals(true, monitor.pauseFor(it, false)) }
+    }
+
+    private fun returnHome() {
+        setWifiConnected(true)
+        val wifi = app().getSystemService(WifiManager::class.java)!!
+        @Suppress("DEPRECATION")
+        shadowOf(wifi.connectionInfo).setSSID("Home")
+        keys.forEach { assertEquals(false, monitor.getCustomSyncConditionsPause(it)) }
+    }
+
+    private fun assertPauses(xml: ConfigXml, expected: Boolean) {
+        assertEquals(expected, xml.folders.single { it.id == "photos" }.paused)
+        assertEquals(expected, xml.getDevices(false).single { it.deviceID == "nas" }.paused)
+        assertTrue(xml.folders.single { it.id == "other" }.paused)
+        assertTrue(xml.getDevices(false).single { it.deviceID == "other" }.paused)
+    }
+
+    @Test
+    fun mobileAllowedRegularRunThenSmartAtHomeReleasesOnlyConfirmedObjectPauses() = runBlocking {
+        startOnMobile()
+        val away = ConditionalPauses.applyDisk(app(), monitor)
+        assertPauses(away, true)
+        keys.forEach { assertFalse(ConditionalPauses.manual(app(), it, true)) }
+        monitor.shutdown()
+        prefs().edit().putBoolean(SmartPreferences.ENABLED, true).commit()
+        createMonitor()
+        returnHome()
+        keys.forEach { assertEquals(false, monitor.pauseFor(it, true)) }
+        assertPauses(ConditionalPauses.applyDisk(app(), monitor), false)
+        keys.forEach { assertTrue(ConditionalPauses.manual(app(), it, true)) }
+    }
+
+    @Test
+    fun backupWhileAwayNormalizesOnlyTheStagedCopyAndRollbackKeepsOldIntent() = runBlocking {
+        startOnMobile()
+        ConditionalPauses.applyDisk(app(), monitor)
+        val file = Constants.getConfigFile(app())
+        val original = file.readText()
+        val stage = File(app().cacheDir, "private-export").apply { mkdirs() }
+        val copy = ConditionalPauses.forExport(app(), stage)
+        assertEquals(stage, copy.parentFile)
+        assertEquals(original, file.readText())
+        prefs().edit().putString(ConditionalPauses.CONFIG_EPOCH, "interrupted-import").commit()
+        keys.forEach { assertTrue(ConditionalPauses.manual(app(), it, true)) }
+        // Rollback restores the old preference namespace together with the old XML.
+        prefs().edit().remove(ConditionalPauses.CONFIG_EPOCH).commit()
+        keys.forEach { assertFalse(ConditionalPauses.manual(app(), it, true)) }
+        copy.copyTo(file, overwrite = true)
+        prefs().edit().putString(ConditionalPauses.CONFIG_EPOCH, "new-import").commit()
+        ConditionalPauses.imported(app())
+        assertPauses(ConfigXml(app()).also { it.loadConfig() }, false)
+        // An import away from home must apply destination policy on startup.
+        assertPauses(ConditionalPauses.applyDisk(app(), monitor), true)
+        returnHome()
+        assertPauses(ConditionalPauses.applyDisk(app(), monitor), false)
+    }
+
+    @Test
+    fun manualTakeoverWhileBlockedSurvivesRuleRemovalAndEditorRoundTrip() = runBlocking {
+        startOnMobile()
+        val disk = ConditionalPauses.applyDisk(app(), monitor)
+        val router = ConfigRouter(app())
+        val folder = disk.folders.single { it.id == "photos" }
+        val device = disk.getDevices(false).single { it.deviceID == "nas" }
+        assertFalse(router.userPause(folderKey, folder.paused))
+        assertFalse(router.userPause(deviceKey, device.paused))
+        router.editFolderAndWait(null, folder, pause = null)
+        router.editDeviceAndWait(null, device, pause = null)
+        keys.forEach { assertFalse(ConditionalPauses.manual(app(), it, true)) }
+        router.editFolderAndWait(null, folder, pause = true)
+        router.editDeviceAndWait(null, device, pause = true)
+        keys.forEach { assertTrue(ConditionalPauses.manual(app(), it, true)) }
+        returnHome()
+        keys.forEach { prefs().edit().remove(Constants.DYN_PREF_OBJECT_CUSTOM_SYNC_CONDITIONS(it)).commit() }
+        assertPauses(ConditionalPauses.applyDisk(app(), monitor), true)
+        router.editFolderAndWait(null, folder, pause = false)
+        router.editDeviceAndWait(null, device, pause = false)
+        assertPauses(ConditionalPauses.applyDisk(app(), monitor), false)
+    }
+
+    @Test
+    fun resumingInExternalConfigClearsOwnershipOnlyWhenConfirmedOnDisk() = runBlocking {
+        startOnMobile()
+        val disk = ConditionalPauses.applyDisk(app(), monitor)
+        returnHome()
+        disk.setFolderPause("photos", false)
+        disk.setDevicePause("nas", false)
+        keys.forEach { assertFalse(ConditionalPauses.manual(app(), it, true)) }
+        assertTrue(disk.saveChanges())
+        assertPauses(ConditionalPauses.applyDisk(app(), monitor), false)
+        disk.setFolderPause("photos", true)
+        disk.setDevicePause("nas", true)
+        assertTrue(disk.saveChanges())
+        assertPauses(ConditionalPauses.applyDisk(app(), monitor), true)
+        keys.forEach { assertTrue(ConditionalPauses.manual(app(), it, true)) }
+    }
+
+    @Test
+    fun deletingThenRecreatingTheSameIdDoesNotTransferAutomaticOwnership() = runBlocking {
+        startOnMobile()
+        val current = ConditionalPauses.applyDisk(app(), monitor)
+        val folder = current.folders.single { it.id == "photos" }
+        val device = current.getDevices(false).single { it.deviceID == "nas" }
+        val router = ConfigRouter(app())
+        router.removeFolderAndWait(null, folder.id)
+        router.removeDeviceAndWait(null, device.deviceID)
+        keys.forEach { assertTrue(ConditionalPauses.manual(app(), it, true)) }
+        router.editDeviceAndWait(null, device, pause = true)
+        router.addFolderAndWait(null, folder)
+        returnHome()
+        assertPauses(ConditionalPauses.applyDisk(app(), monitor), true)
+    }
+
+    @Test
+    fun failedDiskSaveNeverGrantsOrForgetsAPause() = runBlocking {
+        startOnMobile()
+        val obstruction = Constants.getConfigTempFile(app())
+        fun block() {
+            assertTrue(obstruction.mkdir())
+            File(obstruction, "block").writeText("fixture")
+        }
+        block()
+        try {
+            assertTrue(runCatching { ConditionalPauses.applyDisk(app(), monitor) }.exceptionOrNull() is IOException)
+            keys.forEach { assertTrue(ConditionalPauses.manual(app(), it, true)) }
+        } finally {
+            obstruction.deleteRecursively()
+        }
+        assertPauses(ConditionalPauses.applyDisk(app(), monitor), true)
+        keys.forEach { prefs().edit().remove(Constants.DYN_PREF_OBJECT_CUSTOM_SYNC_CONDITIONS(it)).commit() }
+        block()
+        try {
+            assertTrue(runCatching { ConditionalPauses.applyDisk(app(), monitor) }.exceptionOrNull() is IOException)
+            keys.forEach { assertFalse(ConditionalPauses.manual(app(), it, true)) }
+        } finally {
+            obstruction.deleteRecursively()
+        }
+        assertPauses(ConditionalPauses.applyDisk(app(), monitor), false)
     }
 
     /**
@@ -277,6 +462,18 @@ class RunConditionMonitorTest {
         createMonitor()
 
         assertTrue(lastShouldRun)
+    }
+
+    @Test
+    fun manualPausesAreNeverReleasedByARegularRunCondition() {
+        val keys = listOf(Constants.PREF_OBJECT_PREFIX_FOLDER + "photos", Constants.PREF_OBJECT_PREFIX_DEVICE + "nas")
+        keys.forEach { prefs().edit().putBoolean(Constants.DYN_PREF_OBJECT_CUSTOM_SYNC_CONDITIONS(it), true).commit() }
+        setWifiConnected(true)
+        createMonitor()
+        for (key in keys) {
+            assertEquals(false, monitor.getCustomSyncConditionsPause(key))
+            assertEquals(true, monitor.pauseFor(key, paused = true))
+        }
     }
 
     @Test

@@ -1055,4 +1055,28 @@
 
     <string name="hide_from_recents_title">הסתרה מהאפליקציות האחרונות</string>
     <string name="hide_from_recents_summary">הסתרת האפליקציה מרשימת המשימות האחרונות תוך המשך הסנכרון ברקע. ניתן לפתוח אותה דרך מפעיל האפליקציות או ההתראה.</string>
+
+    <!-- Smart sync -->
+    <string name="smart_title">סנכרון חכם</string>
+    <string name="smart_summary">סנכרון בעקבות שינויים בקבצים ובדיקה תקופתית. מנוע הסנכרון עובר למצב שינה כשאין פעילות.</string>
+    <string name="smart_schedule_paused">סנכרון חכם משהה את התזמון הזה. כיבוי הסנכרון החכם ישחזר את ההגדרות האלה.</string>
+    <string name="smart_wifi">בדיקת שינויים בחיבור לרשתות Wi-Fi שנבחרו</string>
+    <string name="smart_charging">התעלמות מרמת הסוללה המזערית בזמן טעינה</string>
+    <string name="smart_once">סנכרון חד־פעמי</string>
+    <string name="smart_debounce">המתנה לאחר שינויים מקומיים (שניות)</string>
+    <string name="smart_idle">חוסר פעילות לפני שינה (שניות)</string>
+    <string name="smart_interval">מרווח בדיקה מרחוק (דקות)</string>
+    <string name="smart_offline">המתנה למכשירים אחרים (דקות)</string>
+    <string name="smart_battery">רמת סוללה מזערית (%)</string>
+    <string name="smart_restore">שחזור ברירות המחדל</string>
+    <string name="smart_waiting">בהמתנה לתנאי ההפעלה</string>
+    <string name="smart_low_battery">הסנכרון הושהה עקב סוללה חלשה</string>
+    <string name="smart_incomplete">הסנכרון לא הושלם</string>
+    <string name="smart_accepted">התקבלה בקשת סנכרון</string>
+    <string name="smart_blocked">תנאי ההפעלה מונעים סנכרון</string>
+    <string name="smart_no_folders">אין תיקיות משותפות זמינות</string>
+    <string name="smart_sleeping">מנוע הסנכרון במצב שינה</string>
+    <string name="smart_running">בדיקת שינויים וסנכרון</string>
+    <string name="saf_import_unsafe">הייבוא הושהה. יש להחזיר את הרשאת הגישה לתיקיית ה־SAF המקורית ולהמתין לסיום כתיבת השינויים הממתינים, ואז לנסות שוב.</string>
+    <string name="saf_remap_unsafe">בתיקייה זו יש שינויים ממתינים. יש לאשר מחדש את הגישה לתיקייה המקורית ולהמתין לסיום הכתיבה.</string>
 </resources>

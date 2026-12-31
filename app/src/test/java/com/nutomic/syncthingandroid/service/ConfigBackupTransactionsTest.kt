@@ -11,6 +11,45 @@ import org.junit.Test
 
 class ConfigBackupTransactionsTest {
 
+    private class SuddenProcessExit : Error()
+
+    @Test
+    fun durableImportRestoresFilesAndPreferencesAfterExitWithoutFinally() {
+        for (point in listOf("published", "installed", "preferences")) {
+            val root = Files.createTempDirectory("journal-fixture").toFile()
+            try {
+                val config = root.resolve("config.xml").apply { writeText("original") }
+                val index = root.resolve("index-v2/main.db").apply { parentFile!!.mkdirs(); writeText("old db") }
+                val stage = root.resolve("import/extracted").apply { mkdirs() }
+                stage.resolve("config.xml").writeText("new")
+                stage.resolve("key.pem").writeText("key")
+                stage.resolve("index-v2/main.db").apply { parentFile!!.mkdirs(); writeText("new db") }
+                val original = mapOf("test" to "old", "set" to setOf("one", "two"))
+                var prefs: Map<String, Any> = original
+                try {
+                    ConfigBackupTransactions.ImportJournal(root).install(
+                        stage, original, { prefs = mapOf("test" to "new"); true },
+                    ) { step, index ->
+                        if (point == step && (step != "installed" || index == 1)) throw SuddenProcessExit()
+                    }
+                    throw AssertionError("Expected simulated abrupt process exit")
+                } catch (_: SuddenProcessExit) {
+                    assertTrue(ConfigBackupTransactions.ImportJournal(root).pending)
+                }
+                val restarted = ConfigBackupTransactions.ImportJournal(root)
+                assertTrue(restarted.recover({ prefs = it; true }))
+                assertEquals(original, prefs)
+                assertEquals("original", config.readText())
+                assertEquals("old db", index.readText())
+                assertFalse(root.resolve("key.pem").exists())
+                assertFalse(restarted.pending)
+                assertTrue(restarted.recover({ error("restored twice") }))
+            } finally {
+                root.deleteRecursively()
+            }
+        }
+    }
+
     @Test
     fun failedWriteValidationAndInstallKeepPreviousExport() {
         val root = Files.createTempDirectory("config-export-transaction").toFile()

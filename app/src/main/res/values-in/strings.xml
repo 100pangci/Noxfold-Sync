@@ -1060,4 +1060,28 @@
 
     <string name="hide_from_recents_title">Sembunyikan dari aplikasi terbaru</string>
     <string name="hide_from_recents_summary">Sembunyikan aplikasi dari daftar tugas terbaru sementara sinkronisasi di latar belakang tetap berjalan. Buka aplikasi dari peluncur atau notifikasi.</string>
+
+    <!-- Smart sync -->
+    <string name="smart_title">Sinkronisasi cerdas</string>
+    <string name="smart_summary">Menyinkronkan saat berkas berubah dan memeriksa perubahan secara berkala. Mesin tidur saat tidak aktif.</string>
+    <string name="smart_schedule_paused">Sinkronisasi cerdas menjeda jadwal ini. Nonaktifkan untuk memulihkan setelan ini.</string>
+    <string name="smart_wifi">Periksa perubahan saat tersambung ke Wi-Fi terpilih</string>
+    <string name="smart_charging">Abaikan batas minimum baterai saat mengisi daya</string>
+    <string name="smart_once">Sinkronkan sekali</string>
+    <string name="smart_debounce">Tunggu setelah perubahan lokal (detik)</string>
+    <string name="smart_idle">Waktu diam sebelum tidur (detik)</string>
+    <string name="smart_interval">Interval pemeriksaan jarak jauh (menit)</string>
+    <string name="smart_offline">Tunggu perangkat lain (menit)</string>
+    <string name="smart_battery">Tingkat baterai minimum (%)</string>
+    <string name="smart_restore">Pulihkan nilai bawaan</string>
+    <string name="smart_waiting">Menunggu kondisi untuk berjalan</string>
+    <string name="smart_low_battery">Sinkronisasi dijeda karena baterai lemah</string>
+    <string name="smart_incomplete">Sinkronisasi belum selesai</string>
+    <string name="smart_accepted">Sinkronisasi diminta</string>
+    <string name="smart_blocked">Kondisi saat ini mencegah sinkronisasi</string>
+    <string name="smart_no_folders">Tidak ada folder bersama yang tersedia</string>
+    <string name="smart_sleeping">Mesin sinkronisasi tidur</string>
+    <string name="smart_running">Memeriksa perubahan dan menyinkronkan</string>
+    <string name="saf_import_unsafe">Impor dijeda. Pulihkan izin akses ke folder SAF asli dan tunggu hingga semua perubahan yang tertunda selesai ditulis, lalu coba lagi.</string>
+    <string name="saf_remap_unsafe">Folder ini memiliki perubahan yang tertunda. Izinkan kembali akses ke folder asli dan tunggu hingga semua perubahan selesai ditulis.</string>
 </resources>

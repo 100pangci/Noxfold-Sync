@@ -1055,4 +1055,28 @@
 
     <string name="hide_from_recents_title">In der Übersicht zuletzt verwendeter Apps ausblenden</string>
     <string name="hide_from_recents_summary">Blendet die App in der Übersicht zuletzt verwendeter Apps aus, während die Synchronisierung im Hintergrund weiterläuft. Öffnen lässt sie sich über den Launcher oder die Benachrichtigung.</string>
+
+    <!-- Smart sync -->
+    <string name="smart_title">Intelligente Synchronisierung</string>
+    <string name="smart_summary">Synchronisiert bei Dateiänderungen und prüft regelmäßig auf Aktualisierungen. Im Leerlauf ruht die Synchronisierung.</string>
+    <string name="smart_schedule_paused">Die intelligente Synchronisierung pausiert diesen Zeitplan. Schalten Sie sie aus, um die bisherigen Einstellungen wieder zu verwenden.</string>
+    <string name="smart_wifi">Beim Verbinden mit ausgewählten WLANs nach Änderungen suchen</string>
+    <string name="smart_charging">Mindestakkustand beim Laden ignorieren</string>
+    <string name="smart_once">Einmal synchronisieren</string>
+    <string name="smart_debounce">Wartezeit nach lokalen Änderungen (s)</string>
+    <string name="smart_idle">Leerlauf bis zum Ruhezustand (s)</string>
+    <string name="smart_interval">Prüfintervall für andere Geräte (min)</string>
+    <string name="smart_offline">Wartezeit auf andere Geräte (min)</string>
+    <string name="smart_battery">Mindestakkustand (%)</string>
+    <string name="smart_restore">Standardwerte wiederherstellen</string>
+    <string name="smart_waiting">Warten auf Ausführungsbedingungen</string>
+    <string name="smart_low_battery">Synchronisierung wegen niedrigem Akkustand pausiert</string>
+    <string name="smart_incomplete">Synchronisierung unvollständig</string>
+    <string name="smart_accepted">Synchronisierung angefordert</string>
+    <string name="smart_blocked">Ausführungsbedingungen verhindern die Synchronisierung</string>
+    <string name="smart_no_folders">Keine freigegebenen Ordner verfügbar</string>
+    <string name="smart_sleeping">Synchronisierung im Ruhezustand</string>
+    <string name="smart_running">Änderungen werden geprüft und synchronisiert</string>
+    <string name="saf_import_unsafe">Import angehalten. Erlaube wieder den Zugriff auf den ursprünglichen SAF-Ordner und warte, bis alle ausstehenden Änderungen gespeichert sind. Versuche es dann erneut.</string>
+    <string name="saf_remap_unsafe">In diesem Ordner stehen Änderungen aus. Erlaube wieder den Zugriff auf den ursprünglichen Ordner und warte, bis die Änderungen gespeichert sind.</string>
 </resources>

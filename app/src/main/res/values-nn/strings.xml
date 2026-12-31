@@ -1055,4 +1055,28 @@
 
     <string name="hide_from_recents_title">Skjul frå nylege appar</string>
     <string name="hide_from_recents_summary">Skjul appen frå lista over nylege oppgåver medan synkroniseringa held fram i bakgrunnen. Du kan opne han frå appstartaren eller varselet.</string>
+
+    <!-- Smart sync -->
+    <string name="smart_title">Smart synkronisering</string>
+    <string name="smart_summary">Synkroniserer ved filendringar og ser jamleg etter endringar. Motoren går i dvale ved inaktivitet.</string>
+    <string name="smart_schedule_paused">Smart synkronisering set tidsplanen på pause. Slå av funksjonen for å hente tilbake innstillingane.</string>
+    <string name="smart_wifi">Sjå etter endringar ved tilkopling til valde Wi-Fi-nettverk</string>
+    <string name="smart_charging">Ignorer minste batterinivå under lading</string>
+    <string name="smart_once">Synkroniser éin gong</string>
+    <string name="smart_debounce">Ventetid etter lokale endringar (s)</string>
+    <string name="smart_idle">Inaktivitet før dvale (s)</string>
+    <string name="smart_interval">Intervall for fjernsjekk (min)</string>
+    <string name="smart_offline">Ventetid på andre einingar (min)</string>
+    <string name="smart_battery">Minste batterinivå (%)</string>
+    <string name="smart_restore">Gjenopprett standardverdiar</string>
+    <string name="smart_waiting">Ventar på driftsvilkår</string>
+    <string name="smart_low_battery">Synkronisering sett på pause grunna lågt batterinivå</string>
+    <string name="smart_incomplete">Synkronisering ikkje fullført</string>
+    <string name="smart_accepted">Synkronisering førespurd</string>
+    <string name="smart_blocked">Driftsvilkår hindrar synkronisering</string>
+    <string name="smart_no_folders">Ingen delte mapper tilgjengelege</string>
+    <string name="smart_sleeping">Synkroniseringsmotor i dvale</string>
+    <string name="smart_running">Ser etter endringar og synkroniserer</string>
+    <string name="saf_import_unsafe">Importen er sett på pause. Gje tilgang til den opphavlege SAF-mappa på nytt, og vent til alle ventande endringar er lagra. Prøv så på nytt.</string>
+    <string name="saf_remap_unsafe">Denne mappa har ventande endringar. Gje tilgang til den opphavlege mappa på nytt, og vent til endringane er lagra.</string>
 </resources>

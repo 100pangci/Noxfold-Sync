@@ -10,6 +10,7 @@ import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,8 +21,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -50,7 +55,10 @@ import androidx.navigation3.runtime.EntryProviderScope
 import com.nutomic.syncthingandroid.ui.LocalSyncthingService
 import com.nutomic.syncthingandroid.R
 import com.nutomic.syncthingandroid.service.Constants
+import com.nutomic.syncthingandroid.service.SmartParameter
+import com.nutomic.syncthingandroid.service.SmartPreferences
 import com.nutomic.syncthingandroid.service.SyncthingService
+import com.nutomic.syncthingandroid.service.requestSyncOnce
 import com.nutomic.syncthingandroid.util.getCurrentWifiInfo
 import me.zhanghai.compose.preference.ListPreference
 import me.zhanghai.compose.preference.Preference
@@ -90,6 +98,7 @@ fun SettingsRunConditionsScreen() {
     var respectMasterSync by rememberPreferenceState(Constants.PREF_RESPECT_MASTER_SYNC, false)
     var flightMode by rememberPreferenceState(Constants.PREF_RUN_IN_FLIGHT_MODE, false)
 
+    var smart by rememberPreferenceState(SmartPreferences.ENABLED, false)
     var runScheduled by rememberPreferenceState(Constants.PREF_RUN_ON_TIME_SCHEDULE, false)
     var syncDuration by rememberPreferenceState(Constants.PREF_SYNC_DURATION_MINUTES, "5")
     var sleepInterval by rememberPreferenceState(Constants.PREF_SLEEP_INTERVAL_MINUTES, "60")
@@ -119,6 +128,26 @@ fun SettingsRunConditionsScreen() {
         title = stringResource(R.string.run_conditions_title),
         description = stringResource(R.string.run_conditions_summary),
     ) {
+        item {
+            SwitchPreference(
+                title = { Text(stringResource(R.string.smart_title)) },
+                summary = {
+                    Text(stringResource(
+                        if (smart && runScheduled) R.string.smart_schedule_paused else R.string.smart_summary
+                    ))
+                },
+                value = smart,
+                onValueChange = {
+                    smart = it
+                    pendingEvaluation = true
+                },
+            )
+        }
+        if (smart) {
+            item(key = "smart_options") {
+                SmartOptions(runOnWifi && runOnSpecifiedSsid) { pendingEvaluation = true }
+            }
+        }
         item {
             PreferenceCategory(
                 title = { Text(stringResource(R.string.category_wifi)) },
@@ -259,7 +288,12 @@ fun SettingsRunConditionsScreen() {
         item {
             SwitchPreference(
                 title = { Text(stringResource(R.string.run_on_time_schedule_title)) },
-                summary = { Text(stringResource(R.string.run_on_time_schedule_summary)) },
+                summary = {
+                    Text(stringResource(
+                        if (smart) R.string.smart_schedule_paused else R.string.run_on_time_schedule_summary
+                    ))
+                },
+                enabled = !smart,
                 value = runScheduled,
                 onValueChange = {
                     runScheduled = it
@@ -271,6 +305,7 @@ fun SettingsRunConditionsScreen() {
             val syncDurationError = stringResource(R.string.invalid_integer_value, 1, 1440/* 24h */)
             TextFieldPreference(
                 title = { Text(stringResource(R.string.sync_duration_minutes_title)) },
+                enabled = !smart,
                 summary = { Text(stringResource(R.string.sync_duration_minutes_summary, syncDuration)) },
                 value = syncDuration,
                 onValueChange = {
@@ -292,6 +327,7 @@ fun SettingsRunConditionsScreen() {
             val sleepIntervalError = stringResource(R.string.invalid_integer_value, 1, 30240/* 3w */)
             TextFieldPreference(
                 title = { Text(stringResource(R.string.sleep_interval_minutes_title)) },
+                enabled = !smart,
                 summary = { Text(stringResource(R.string.sync_duration_minutes_summary, sleepInterval)) },
                 value = sleepInterval,
                 onValueChange = {
@@ -307,6 +343,85 @@ fun SettingsRunConditionsScreen() {
                         text
                     }
                 }
+            )
+        }
+    }
+}
+
+@Composable
+private fun SmartOptions(usesSelectedWifi: Boolean, onChanged: () -> Unit) {
+    val context = LocalContext.current
+    var onWifi by rememberPreferenceState(SmartPreferences.ON_WIFI, true)
+    var charging by rememberPreferenceState(SmartPreferences.ALLOW_CHARGING, true)
+    var expanded by rememberSaveable { mutableStateOf(false) }
+
+    Column {
+        SwitchPreference(
+            title = { Text(stringResource(R.string.smart_wifi)) },
+            enabled = usesSelectedWifi,
+            value = onWifi,
+            onValueChange = {
+                onWifi = it
+                onChanged()
+            },
+        )
+        SwitchPreference(
+            title = { Text(stringResource(R.string.smart_charging)) },
+            value = charging,
+            onValueChange = {
+                charging = it
+                onChanged()
+            },
+        )
+        Preference(
+            title = { Text(stringResource(R.string.smart_once)) },
+            onClick = { requestSyncOnce(context) },
+        )
+        Preference(
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.category_advanced), Modifier.weight(1f))
+                    Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null)
+                }
+            },
+            onClick = { expanded = !expanded },
+        )
+        if (expanded) {
+            val parameters = SmartParameter.entries.map { parameter ->
+                val state = rememberPreferenceState(parameter.key, parameter.default)
+                val label = when (parameter) {
+                    SmartParameter.DEBOUNCE -> R.string.smart_debounce
+                    SmartParameter.IDLE -> R.string.smart_idle
+                    SmartParameter.INTERVAL -> R.string.smart_interval
+                    SmartParameter.OFFLINE -> R.string.smart_offline
+                    SmartParameter.BATTERY -> R.string.smart_battery
+                }
+                val range = parameter.range
+                val error = stringResource(R.string.invalid_integer_value, range.first, range.last)
+                TextFieldPreference(
+                    title = { Text(stringResource(label)) },
+                    summary = {
+                        Text(stringResource(R.string.smart_value_range, state.value, range.first, range.last))
+                    },
+                    value = state.value,
+                    onValueChange = {
+                        state.value = it
+                        onChanged()
+                    },
+                    textToValue = { text ->
+                        parameter.parse(text).also {
+                            if (it == null) Toast.makeText(context, error, Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                )
+                parameter to state
+            }
+            Preference(
+                title = { Text(stringResource(R.string.smart_restore)) },
+                onClick = {
+                    parameters.forEach { (parameter, state) -> state.value = parameter.default }
+                    onChanged()
+                },
             )
         }
     }
@@ -338,8 +453,9 @@ private fun WifiSsidPreference(
         )
     }
     val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { isGranted ->
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        val isGranted = result[permission] == true
         isPermissionGranted = isGranted
         if (!isGranted) {
             Toast.makeText(
@@ -368,21 +484,11 @@ private fun WifiSsidPreference(
 
     val isLocationEnabled = LocationManagerCompat.isLocationEnabled(locationManager)
 
-    LaunchedEffect(isPermissionGranted) {
+    LaunchedEffect(enabled, isPermissionGranted, isLocationEnabled) {
+        if (!enabled || !isPermissionGranted || !isLocationEnabled) return@LaunchedEffect
+        // A restored whitelist is user configuration, even when the local history is empty.
         val currentSsid = getCurrentWifiSsid(context)
-        var updatedKnown = knownSsids
-        var updatedSelection = specifiedSsids
-
-        if (!currentSsid.isNullOrBlank()) {
-            updatedKnown = knownSsids + currentSsid
-        }
-        val toRemoveSelected = specifiedSsids - updatedKnown
-        if (toRemoveSelected.isNotEmpty()) {
-            updatedSelection = specifiedSsids - toRemoveSelected
-        }
-
-        knownSsids = updatedKnown
-        specifiedSsids = updatedSelection
+        knownSsids = knownSsids + specifiedSsids + listOfNotNull(currentSsid)
     }
 
     val specifiedSsidSummary = if (specifiedSsids.isNotEmpty())
@@ -398,7 +504,12 @@ private fun WifiSsidPreference(
             if (isPermissionGranted && isLocationEnabled) {
                 showSelectionAlert = true
             } else if (!isPermissionGranted) {
-                permissionLauncher.launch(permission)
+                // Android 12+ requires the approximate and precise permissions in the same request.
+                permissionLauncher.launch(
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+                        arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, permission)
+                    else arrayOf(permission)
+                )
             } else if (knownSsids.isEmpty()) {
                 Toast.makeText(
                     context,
@@ -473,7 +584,11 @@ private fun WifiSsidPreference(
 }
 
 private fun getCurrentWifiSsid(context: Context): String? {
-    val ssid = getCurrentWifiInfo(context)?.ssid
+    val ssid = try {
+        getCurrentWifiInfo(context)?.ssid
+    } catch (_: SecurityException) {
+        null
+    }
 
     return if (ssid.isNullOrBlank() || ssid == WifiManager.UNKNOWN_SSID)
         null

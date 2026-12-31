@@ -71,10 +71,12 @@ internal data class PickerEntry(
  * Parses `ls -Ap` output (directories carry a trailing slash) into entries of [parentPath].
  */
 internal fun parseLsApOutput(lines: List<String>, parentPath: String): List<PickerEntry> {
+    // The listing always describes absolute Android shell paths, even on a desktop test host.
+    val parent = parentPath.trimEnd('/')
     return lines.filter { it.isNotBlank() }.map { line ->
         val isDirectory = line.endsWith("/")
         val name = line.removeSuffix("/")
-        PickerEntry(name, File(parentPath, name).absolutePath, isDirectory)
+        PickerEntry(name, "$parent/$name", isDirectory)
     }
 }
 

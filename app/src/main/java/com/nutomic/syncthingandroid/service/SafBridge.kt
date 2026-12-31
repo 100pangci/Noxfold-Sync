@@ -2,6 +2,7 @@ package com.nutomic.syncthingandroid.service
 
 import android.content.Context
 import android.net.Uri
+import androidx.core.net.toUri
 import android.provider.DocumentsContract
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
@@ -13,13 +14,27 @@ import com.nutomic.syncthingandroid.util.json as jsonCodec
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.attribute.BasicFileAttributes
 import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.locks.ReentrantReadWriteLock
 
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -29,9 +44,14 @@ import kotlinx.serialization.encodeToString
  * they are never forwarded to the provider and never treated as provider removals.
  */
 internal fun isSyncthingInternalName(name: String): Boolean {
-    return name == ".stfolder" || name == ".stignore" ||
-        name.startsWith(".syncthing.") || name.contains(".syncthing.")
+    // Match lib/fs.IsTemporary on the basename. Embedded text is part of a user filename.
+    return name == ".stfolder" || name == ".stignore" || name == ".stversions" ||
+        name.startsWith(".syncthing.") || name.startsWith("~syncthing~")
 }
+
+/** Local versions and retained backups from uncertain replacements may contain the only good copy. */
+internal fun isDisposableBridgeMetadata(name: String): Boolean =
+    name != ".stversions" && !name.startsWith(".syncthing.saf-bridge-") && isSyncthingInternalName(name)
 
 /**
  * Recursive snapshot of a forwarded directory, RELATIVE paths -> [SafBridge.NodeInfo].
@@ -48,7 +68,9 @@ internal fun scanForwardedSubtree(
 ): Map<String, SafBridge.NodeInfo> {
     val result = LinkedHashMap<String, SafBridge.NodeInfo>()
     val dir = if (subtree.isEmpty()) root else File(root, subtree)
-    if (!dir.isDirectory) {
+    if (!dir.isDirectory || Files.isSymbolicLink(dir.toPath()) ||
+        dir.canonicalFile != (if (subtree.isEmpty()) root.canonicalFile else File(root.canonicalFile, subtree))
+    ) {
         throw IOException("Forwarded subtree unavailable for ${dir.absolutePath}")
     }
     if (subtree.isNotEmpty()) {
@@ -60,6 +82,9 @@ internal fun scanForwardedSubtree(
         for (entry in entries) {
             if (isSyncthingInternalName(entry.name)) {
                 continue
+            }
+            if (Files.isSymbolicLink(entry.toPath())) {
+                throw IOException("Cannot mirror symbolic links through a DocumentsProvider")
             }
             val path = if (prefix.isEmpty()) entry.name else "$prefix/${entry.name}"
             if (entry.isDirectory) {
@@ -106,14 +131,23 @@ internal fun scanForwardedSubtree(
  *    inotify. Provider observers are treated as change hints, while reconciliation remains the
  *    source of truth; a periodic full reconciliation is always retained as a fallback.
  */
-class SafBridge(private val context: Context) {
+class SafBridge internal constructor(
+    private val context: Context,
+    private val io: CoroutineDispatcher,
+    private val treeFactory: (Uri) -> SafTree,
+) {
+    constructor(context: Context) : this(context, Dispatchers.IO, { DocumentFileSafTree(context, it) })
 
     companion object {
 
         private const val TAG = "SafBridge"
+        private const val CHECK_TIMEOUT_MS = 90_000L
+        private const val EMPTY_CONFIRM_MS = 5_000L
+        private val fullScans = AtomicLong()
+        private val scopedScans = AtomicLong()
 
         /** Pref holding the JSON map "forwarded dir absolute path" -> "tree uri". */
-        private const val PREF_MAPPINGS = "saf_bridge_mappings"
+        internal const val PREF_MAPPINGS = "saf_bridge_mappings"
 
         /** Directory (inside the app's files dir) holding all forwarded folders. */
         private const val BRIDGE_ROOT_NAME = "saf-bridge"
@@ -134,11 +168,23 @@ class SafBridge(private val context: Context) {
     }
 
     private val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+    // Not part of the default preferences exported in a configuration backup.
+    private val recovery = context.getSharedPreferences("saf_recovery", Context.MODE_PRIVATE)
     private val snapshotStore: SnapshotStore = SharedPreferencesSnapshotStore(prefs)
     private val bridgeRoot = File(context.filesDir, BRIDGE_ROOT_NAME)
-    private var scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var scope = CoroutineScope(SupervisorJob() + io)
     private val lifecycleLock = Any()
+    // A pass holds a shared lease only while doing synchronous I/O. Import first
+    // retires every generation, then waits for in-flight provider calls to return.
+    private val operations = ReentrantReadWriteLock(true)
+    @Volatile private var pausedForImport = false
+    private var resumeRequested = false
     private val bridges = LinkedHashMap<String, Bridge>()
+    private val unavailable = HashSet<String>()
+    private val revisions = AtomicLong()
+    @Volatile private var sleeping = false
+    @Volatile private var initialization: Job? = null
+    @Volatile private var checkedBeforeSleep = false
     private var nextGeneration = 0L
     @Volatile
     private var started = false
@@ -156,7 +202,229 @@ class SafBridge(private val context: Context) {
      * service is down (no-op). Kept as a plain function reference so [SafBridge] stays
      * decoupled from the REST layer.
      */
-    var onForwardedDirChanged: ((folderPath: String) -> Unit)? = null
+    @Volatile var onForwardedDirChanged: ((folderPath: String) -> Unit)? = null
+
+    val smartBusy: Boolean
+        get() = initialization?.isActive == true || synchronized(lifecycleLock) {
+            bridges.values.any { it.busy }
+        }
+
+    val smartFailed: Boolean
+        get() = synchronized(lifecycleLock) {
+            unavailable.isNotEmpty() || bridges.values.any { it.failed }
+        }
+
+    fun smartReady(path: String): Boolean = synchronized(lifecycleLock) {
+        bridges[path]?.let { isCurrentLocked(it) && it.verified && !it.failed } == true
+    }
+
+    internal fun callbackGeneration(path: String): Long? = synchronized(lifecycleLock) {
+        bridges[path]?.takeIf(::isCurrentLocked)?.generation
+    }
+
+    fun writebackConfirmed(path: String): Boolean {
+        if (!isForwardedPath(path)) return true
+        return synchronized(lifecycleLock) {
+            bridges[path]?.let {
+                isCurrentLocked(it) && it.idleVerified && !it.checking && !it.failed &&
+                    loadMappings()[path] == it.uri.toString()
+            } == true
+        }
+    }
+
+    /**
+     * A failed provider must never expose a partly reconstructed mirror to the core.
+     * For mixed sessions allow an unchanged, previously verified tree only. The
+     * failing mapping stays unconfirmed, including when this conservative check passes.
+     */
+    suspend fun safeWhileUnavailable(
+        path: String,
+        markerName: String = "",
+    ): Boolean = withContext(io) {
+        val epoch: Long
+        val previous = synchronized(lifecycleLock) {
+            epoch = nextGeneration
+            bridges[path]
+        }
+        val uri = loadMappings()[path] ?: return@withContext false
+        val stateKey = hashOf(Uri.parse(uri))
+        val prefKey = SharedPreferencesSnapshotStore.STATE_PREFIX + stateKey
+        val serialized = prefs.getString(prefKey, null) ?: return@withContext false
+        if (!validMirror(path) || previous?.checking == true) return@withContext false
+        val root = File(path)
+        val identity = directoryIdentity(path) ?: return@withContext false
+        try {
+            val folder = configuredFolder(path)
+            val marker = markerName.ifEmpty { folder?.marker ?: Constants.FILENAME_STFOLDER }
+            if (folder != null && folder.marker != marker) return@withContext false
+            val sentinel = markerIdentity(path, marker) ?: return@withContext false
+            if (!boundToMirror(path, stateKey, uri, folder)) return@withContext false
+            val snapshot = loadState(stateKey)
+            val mirror = scanForwardedDir(root)
+            if (snapshot.keys != mirror.keys) return@withContext false
+            for ((relative, expected) in snapshot) {
+                val current = mirror.getValue(relative)
+                val matches = when {
+                    expected.isDir != current.isDir -> false
+                    expected.isDir -> true
+                    expected.size != current.size -> false
+                    expected.contentHash != null ->
+                        ContentHasher.sha256(File(root, relative)) == expected.contentHash
+                    else -> expected.mtime > 0 && expected.mtime == current.mtime
+                }
+                if (!matches) return@withContext false
+            }
+            if (directoryIdentity(path) != identity || markerIdentity(path, marker) != sentinel) return@withContext false
+            synchronized(lifecycleLock) {
+                started && !pausedForImport && nextGeneration == epoch &&
+                    previous === bridges[path] && previous?.checking != true &&
+                    prefs.getString(prefKey, null) == serialized && loadMappings()[path] == uri &&
+                    rememberSession(path, stateKey, uri, identity, folder)
+            }
+        } catch (_: IOException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
+    /** Switch the periodic timer only. Do not tear down a pending provider write or its observers. */
+    fun setSmartSleeping(sleeping: Boolean) {
+        setSleeping(sleeping, catchUp = true)
+    }
+
+    private fun setSleeping(value: Boolean, catchUp: Boolean) {
+        synchronized(lifecycleLock) {
+            if (sleeping == value) return
+            sleeping = value
+            bridges.values.forEach { it.setSleeping(value, catchUp) }
+            if (!value) checkedBeforeSleep = false
+        }
+    }
+
+    /** A legal network check doubles as the missed-notification fallback for every mapping. */
+    suspend fun prepareSmartStart(): Boolean = withContext(io) {
+        if (withTimeoutOrNull(CHECK_TIMEOUT_MS) { initialization?.join(); true } != true) {
+            return@withContext false
+        }
+        setSleeping(false, catchUp = false)
+        checkMappings(starting = true)
+    }
+
+    /** Return false on a new change, a stale generation or an unverified write. */
+    suspend fun verifySmartIdle(): Boolean = withContext(io) {
+        val before = revisions.get()
+        val clean = checkMappings(starting = false) && before == revisions.get() && !smartBusy
+        checkedBeforeSleep = clean
+        clean
+    }
+
+    private suspend fun checkMappings(starting: Boolean): Boolean = coroutineScope {
+        val current = synchronized(lifecycleLock) { bridges.values.toList() }
+        val results = current.map { bridge ->
+            async { bridge.awaitVerification(starting) }
+        }.awaitAll()
+        results.all { it } && synchronized(lifecycleLock) {
+            started && unavailable.isEmpty() && bridges.values.toList() == current
+        }
+    }
+
+    // Same directory, same SAF grant, and a known unfinished session. Only in this case
+    // can a missing forwarded child represent a pending core deletion after a crash.
+    private fun directoryIdentity(path: String): String? = try {
+        Files.readAttributes(
+            File(path).toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS,
+        ).takeIf { it.isDirectory }?.let { attributes ->
+            attributes.fileKey()?.toString() ?: attributes.creationTime()
+                .takeIf { it.toMillis() > 0L }?.let { "created-$it" }
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    @Serializable
+    private data class Binding(
+        val path: String,
+        val uri: String,
+        val directory: String,
+        val folderId: String,
+        val marker: String,
+        val sentinel: String?,
+    )
+
+    private fun configuredFolder(path: String): BackupConfig.Folder? {
+        val config = Constants.getConfigFile(context)
+        if (!config.exists()) return null
+        return BackupConfig.read(config).firstOrNull { it.path == path }
+    }
+
+    private fun validMarker(marker: String): Boolean =
+        !File(marker).isAbsolute && '\\' !in marker && marker.split('/').none { it in setOf("", ".", "..") }
+
+    private fun containedMarker(path: String, marker: String): Boolean {
+        if (!validMirror(path) || !validMarker(marker)) return false
+        var current = File(path)
+        for (part in marker.split('/')) {
+            current = File(current, part)
+            if (Files.isSymbolicLink(current.toPath())) return false
+        }
+        return true
+    }
+
+    private fun markerIdentity(path: String, marker: String): String? {
+        if (!containedMarker(path, marker)) return null
+        val root = File(path)
+        val sentinel = File(root, marker)
+        return try {
+            if (sentinel.canonicalFile != File(root.canonicalFile, marker)) return null
+            val attributes = Files.readAttributes(
+                sentinel.toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS,
+            )
+            if (!attributes.isDirectory && !attributes.isRegularFile) return null
+            attributes.fileKey()?.toString() ?: attributes.creationTime().toString()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun boundToMirror(path: String, key: String, uri: String, folder: BackupConfig.Folder?): Boolean {
+        val marker = folder?.marker ?: Constants.FILENAME_STFOLDER
+        if (!containedMarker(path, marker)) return false
+        val identity = directoryIdentity(path) ?: return false
+        // Legacy builds recorded only a directory file key in saf_recovery.
+        val previous = recovery.getString(key, null)
+        if (previous != null && previous != identity) return false
+        val serialized = recovery.getString("binding_$key", null) ?: return true
+        val bound = runCatching { jsonCodec.decodeFromString<Binding>(serialized) }.getOrNull() ?: return false
+        if (bound.path != path || bound.uri != uri || bound.directory != identity) return false
+        // The picker may have registered the tree before its first configuration save.
+        if (bound.folderId.isEmpty() && bound.sentinel == null && folder != null) {
+            return marker == bound.marker || markerIdentity(path, marker) != null
+        }
+        return (bound.folderId.isEmpty() || bound.folderId == folder?.id) && bound.marker == marker &&
+            (bound.sentinel == null || bound.sentinel == markerIdentity(path, marker))
+    }
+
+    private fun rememberSession(
+        path: String, key: String, uri: String, identity: String, folder: BackupConfig.Folder?,
+    ): Boolean {
+        val marker = folder?.marker ?: Constants.FILENAME_STFOLDER
+        if (!boundToMirror(path, key, uri, folder) || directoryIdentity(path) != identity) return false
+        val binding = Binding(path, uri, identity, folder?.id.orEmpty(), marker, markerIdentity(path, marker))
+        val json = jsonCodec.encodeToString(binding)
+        if (recovery.getString(key, null) == identity && recovery.getString("binding_$key", null) == json) return true
+        return recovery.edit().putString(key, identity).putString("binding_$key", json).commit()
+    }
+
+    private fun recovering(path: String, key: String): Boolean {
+        if (!recovery.contains(key)) return false
+        return runCatching {
+            val uri = loadMappings()[path] ?: return false
+            val folder = configuredFolder(path)
+            boundToMirror(path, key, uri, folder) &&
+                markerIdentity(path, folder?.marker ?: Constants.FILENAME_STFOLDER) != null
+        }.getOrDefault(false)
+    }
 
     /** Snapshot entry of one path in a forwarded/provider tree. */
     @Serializable
@@ -172,7 +440,7 @@ class SafBridge(private val context: Context) {
         return try {
             LinkedHashMap(jsonCodec.decodeFromString<Map<String, String>>(stored))
         } catch (e: Exception) {
-            Log.w(TAG, "loadMappings: Corrupt mapping pref, resetting", e)
+            Log.w(TAG, "loadMappings: Corrupt mapping pref, resetting")
             LinkedHashMap()
         }
     }
@@ -192,6 +460,9 @@ class SafBridge(private val context: Context) {
         val editor = prefs.edit().putString(PREF_MAPPINGS, jsonCodec.encodeToString(mappings))
         stateKeys.forEach { editor.remove(SharedPreferencesSnapshotStore.STATE_PREFIX + it) }
         editor.commit()
+        recovery.edit().also { editor ->
+            stateKeys.forEach { editor.remove(it).remove("binding_$it") }
+        }.commit()
     }
 
     private fun loadState(stateKey: String): Map<String, NodeInfo> {
@@ -228,6 +499,8 @@ class SafBridge(private val context: Context) {
 
     private fun snapshotMatchesForwardedDir(folderPath: String, stateKey: String): SnapshotMatch {
         return try {
+            if ((recovery.contains(stateKey) || recovery.contains("binding_$stateKey")) &&
+                !recovering(folderPath, stateKey)) return SnapshotMatch.UNKNOWN
             val state = loadState(stateKey)
             if (state.isEmpty()) {
                 return SnapshotMatch.MATCH
@@ -237,13 +510,13 @@ class SafBridge(private val context: Context) {
                 return SnapshotMatch.STALE
             }
             val present = scanForwardedDir(dir)
-            if (state.keys.all { present.containsKey(it) }) {
+            if (state.keys.all { present.containsKey(it) } || recovering(folderPath, stateKey)) {
                 SnapshotMatch.MATCH
             } else {
                 SnapshotMatch.STALE
             }
         } catch (e: IOException) {
-            Log.w(TAG, "snapshotMatchesForwardedDir: Forwarded scan unavailable for [$folderPath]", e)
+            Log.w(TAG, "snapshotMatchesForwardedDir: Forwarded scan unavailable")
             SnapshotMatch.UNKNOWN
         }
     }
@@ -256,6 +529,8 @@ class SafBridge(private val context: Context) {
         val folderPath = File(bridgeRoot, hashOf(uri)).absolutePath
         val bridgeToStart: Bridge?
         synchronized(lifecycleLock) {
+            check(!pausedForImport && validMirror(folderPath)) { "SAF mapping temporarily unavailable" }
+            unavailable.remove(folderPath)
             val mappings = loadMappings()
             if (mappings[folderPath] != uri.toString()) {
                 mappings[folderPath] = uri.toString()
@@ -270,12 +545,12 @@ class SafBridge(private val context: Context) {
                 // snapshot so the provider content is PULLED instead.
                 when (snapshotMatchesForwardedDir(folderPath, hashOf(uri))) {
                     SnapshotMatch.STALE -> {
-                        Log.i(TAG, "register: Stale snapshot for [$folderPath], dropping it")
+                        Log.i(TAG, "register: Stale snapshot, dropping it")
                         snapshotStore.clearBridge(hashOf(uri))
                         providerFirstBootstrap = true
                     }
                     SnapshotMatch.UNKNOWN -> {
-                        Log.w(TAG, "register: Cannot validate snapshot for [$folderPath], keeping it")
+                        Log.w(TAG, "register: Cannot validate snapshot, keeping it")
                     }
                     SnapshotMatch.MATCH -> Unit
                 }
@@ -288,7 +563,7 @@ class SafBridge(private val context: Context) {
             }
             bridgeToStart = if (started) bridge else null
         }
-        bridgeToStart?.start()
+        bridgeToStart?.start(initial = true)
         return folderPath
     }
 
@@ -301,6 +576,15 @@ class SafBridge(private val context: Context) {
     fun isForwardedPath(path: String): Boolean {
         return path.startsWith(bridgeRoot.absolutePath + File.separator)
     }
+
+    private fun validMirror(path: String): Boolean {
+        val dir = File(path)
+        return dir.parentFile == bridgeRoot && dir.name !in setOf(".", "..") &&
+            !Files.isSymbolicLink(dir.toPath()) && !Files.isSymbolicLink(bridgeRoot.toPath())
+    }
+
+    private fun safeRelativePath(path: String): Boolean =
+        validMarker(path) && path.split('/').none(::isSyncthingInternalName)
 
     /**
      * True if [uri] still carries a persisted read+write grant. Grants are revoked
@@ -331,27 +615,54 @@ class SafBridge(private val context: Context) {
      * authorization was lost (fresh install + config import). The folder path is
      * kept EXACTLY as-is so the imported config keeps working without a rewrite.
      */
-    fun reauthorize(folderPath: String, uri: Uri) {
+    fun reauthorize(folderPath: String, uri: Uri): Boolean {
+        if (!validMirror(folderPath)) return false
         val bridgeToStart: Bridge?
         synchronized(lifecycleLock) {
+            if (pausedForImport) return false
             val mappings = loadMappings()
+            val oldUri = bridges[folderPath]?.uri ?: mappings[folderPath]?.let(Uri::parse)
+            val key = hashOf(uri)
+            if (oldUri != uri) {
+                val directory = File(folderPath)
+                val occupied = directory.exists() && runCatching {
+                    Files.newDirectoryStream(directory.toPath()).use { entries ->
+                        entries.any { !isSyncthingInternalName(it.fileName.toString()) }
+                    }
+                }.getOrDefault(true)
+                if (occupied || mappings.any { it.key != folderPath && it.value == uri.toString() } ||
+                    oldUri != null && recovery.contains(hashOf(oldUri)) ||
+                    recovery.contains(key) || recovery.contains("binding_$key") ||
+                    bridges[folderPath]?.checking == true) {
+                    Log.w(TAG, "Cannot remap a bridge with unverified work")
+                    return false
+                }
+            }
+            unavailable.remove(folderPath)
             val oldBridge = bridges.remove(folderPath)
-            val oldUri = oldBridge?.uri ?: mappings[folderPath]?.let(Uri::parse)
             oldBridge?.stop()
             mappings[folderPath] = uri.toString()
-            // Re-authorizing implies a fresh forwarded dir (data wiped / re-install):
-            // drop stale state for both the previous and new URI. The old in-memory bridge
-            // is replaced so it can never continue reading the previous provider tree.
-            val stateKeys = buildSet {
-                oldUri?.let { add(hashOf(it)) }
-                add(hashOf(uri))
+            // Regranting the same tree after a failed write must preserve the prior
+            // three-way baseline. A fresh install or different tree still pulls first.
+            val resume = oldUri == uri && (recovery.contains(key) ||
+                recovery.contains("binding_$key") ||
+                prefs.contains(SharedPreferencesSnapshotStore.STATE_PREFIX + key))
+            if (resume) {
+                saveMappings(mappings)
+            } else {
+                val stateKeys = buildSet {
+                    oldUri?.let { add(hashOf(it)) }
+                    add(hashOf(uri))
+                }
+                commitMappingsAndRemoveStates(mappings, stateKeys)
             }
-            commitMappingsAndRemoveStates(mappings, stateKeys)
-            val bridge = Bridge(folderPath, uri, ++nextGeneration, providerFirstBootstrap = true)
+            val bridge = Bridge(folderPath, uri, ++nextGeneration, providerFirstBootstrap = !resume,
+                validateBaseline = resume)
             bridges[folderPath] = bridge
             bridgeToStart = if (started) bridge else null
         }
-        bridgeToStart?.start()
+        bridgeToStart?.start(initial = true)
+        return true
     }
 
     /**
@@ -361,6 +672,8 @@ class SafBridge(private val context: Context) {
      */
     fun unregister(folderPath: String) {
         synchronized(lifecycleLock) {
+            if (pausedForImport) return
+            unavailable.remove(folderPath)
             val bridge = bridges.remove(folderPath)
             val mappings = loadMappings()
             val uriString = mappings.remove(folderPath)
@@ -376,13 +689,17 @@ class SafBridge(private val context: Context) {
             }
             commitMappingsAndRemoveStates(mappings, stateKeys)
         }
-        File(folderPath).deleteRecursively()
+        if (validMirror(folderPath)) File(folderPath).deleteRecursively()
     }
 
     /** Starts the forwarding loops for all persisted mappings (idempotent). */
     fun startAll() {
         val bridgesToStart: List<Bridge>
         synchronized(lifecycleLock) {
+            if (pausedForImport) {
+                resumeRequested = true
+                return
+            }
             if (started) {
                 return
             }
@@ -397,26 +714,29 @@ class SafBridge(private val context: Context) {
             val created = ArrayList<Bridge>()
             for ((folderPath, uriString) in mappings) {
                 val uri = Uri.parse(uriString)
-                if (!hasUsableGrant(uri)) {
+                if (!validMirror(folderPath) || !hasUsableGrant(uri)) {
                     // Grant revoked by clear-data/reinstall; the config import restored
                     // the mapping but only re-picking the folder can restore access.
-                    Log.i(TAG, "startAll: Skipping [$folderPath], SAF grant lost; open the folder to re-authorize")
+                    unavailable.add(folderPath)
+                    bridges.remove(folderPath)?.stop()
+                    Log.i(TAG, "Skipped unavailable SAF mapping")
                     continue
                 }
                 // Fresh or foreign forwarded dir (config imported onto a wiped install,
                 // crash interrupted a folder removal, ...): start from an empty snapshot
                 // so provider content is PULLED instead of being diffed against a stale
                 // snapshot (which could produce bogus provider deletions).
-                val providerFirstBootstrap = when (snapshotMatchesForwardedDir(folderPath, hashOf(uri))) {
+                // In sleep, defer the expensive snapshot walk until the first actual
+                // reconciliation. A path hint must then widen to a full pass.
+                val match = if (sleeping) SnapshotMatch.UNKNOWN
+                    else snapshotMatchesForwardedDir(folderPath, hashOf(uri))
+                val providerFirstBootstrap = when (match) {
                     SnapshotMatch.STALE -> {
-                        Log.i(TAG, "startAll: Stale snapshot for [$folderPath], dropping it")
+                        Log.i(TAG, "startAll: Stale snapshot, dropping it")
                         staleStateKeys.add(hashOf(uri))
                         true
                     }
-                    SnapshotMatch.UNKNOWN -> {
-                        Log.w(TAG, "startAll: Cannot validate snapshot for [$folderPath], keeping it")
-                        false
-                    }
+                    SnapshotMatch.UNKNOWN -> false
                     SnapshotMatch.MATCH -> false
                 }
                 val bridge = Bridge(
@@ -424,6 +744,7 @@ class SafBridge(private val context: Context) {
                     uri,
                     ++nextGeneration,
                     providerFirstBootstrap,
+                    validateBaseline = match == SnapshotMatch.UNKNOWN,
                 )
                 bridges[folderPath] = bridge
                 created.add(bridge)
@@ -432,32 +753,128 @@ class SafBridge(private val context: Context) {
                 commitMappingsAndRemoveStates(mappings, staleStateKeys)
             }
             bridgesToStart = created
+            if (sleeping) {
+                initialization = scope.launch { bridgesToStart.forEach { it.start() } }
+                return
+            }
         }
         bridgesToStart.forEach { it.start() }
     }
 
     fun stopAll() {
         synchronized(lifecycleLock) {
+            ++nextGeneration
+            resumeRequested = false
             started = false
+            checkedBeforeSleep = false
+            initialization = null
+            unavailable.clear()
             bridges.values.forEach { it.stop() }
             bridges.clear()
             scope.cancel()
             // Fresh scope so the singleton instance can be started again by the service.
-            scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            scope = CoroutineScope(SupervisorJob() + io)
         }
     }
 
     /** Stops active sessions before an on-disk config/preferences replacement. */
-    fun pauseForConfigImport(): Boolean {
-        val wasStarted = synchronized(lifecycleLock) { started }
+    fun pauseForConfigImport(): Boolean = synchronized(lifecycleLock) {
+        check(!pausedForImport)
+        val wasStarted = started
+        pausedForImport = true
         stopAll()
-        return wasStarted
+        resumeRequested = wasStarted
+        wasStarted
+    }
+
+    internal fun awaitImportBoundary(): Boolean {
+        check(pausedForImport)
+        val barrier = operations.writeLock()
+        if (!barrier.tryLock(10L, TimeUnit.SECONDS)) return false
+        barrier.unlock()
+        return true
+    }
+
+    /**
+     * Snapshots describe this installation's physical mirror. Never use another
+     * installation's snapshots or take an older one from the selected backup.
+     * Keep local snapshots and pending work only for the original tree + folder.
+     * Reject an ambiguous replacement before the first live file is renamed.
+     */
+    internal fun prepareImportedMappings(
+        imported: MutableMap<String, Any>,
+        incoming: List<BackupConfig.Folder>,
+    ): Boolean {
+        check(pausedForImport)
+        fun mappings(value: Any?): Map<String, String> = if (value == null) emptyMap()
+            else jsonCodec.decodeFromString(value as String)
+        return try {
+            val current = mappings(prefs.all[PREF_MAPPINGS])
+            val next = mappings(imported[PREF_MAPPINGS])
+            imported.keys.removeAll { it.startsWith(SharedPreferencesSnapshotStore.STATE_PREFIX) }
+            val forwarded = incoming.filter { isForwardedPath(it.path) }
+            if (forwarded.any { !validMirror(it.path) || !containedMarker(it.path, it.marker) ||
+                    !next.containsKey(it.path) && File(it.path).exists() }) return false
+            if (current.isEmpty() && next.isEmpty()) return true
+            if (next.values.distinct().size != next.size) return false
+            val config = Constants.getConfigFile(context)
+            val old = if (config.exists()) BackupConfig.read(config) else emptyList()
+            for ((path, value) in current) {
+                val key = hashOf(value.toUri())
+                val prior = old.singleOrNull { it.path == path }
+                val replacement = incoming.singleOrNull { it.path == path }
+                val same = next[path] == value && replacement != null && replacement == prior
+                if (!same) {
+                    // A new tree must not consume an old mirror's staged edits.
+                    if (recovery.contains(key) || next.containsKey(path) && File(path).exists()) return false
+                    continue
+                }
+                if (!validMirror(path)) return false
+                val snapshotKey = SharedPreferencesSnapshotStore.STATE_PREFIX + key
+                val serialized = prefs.getString(snapshotKey, null)
+                if (serialized != null || recovery.contains(key)) {
+                    if (serialized == null || !boundToMirror(path, key, value, prior)) return false
+                    val snapshot = loadState(key)
+                    if (snapshot.keys.any { !safeRelativePath(it) }) return false
+                    if (recovery.contains(key) && !recovering(path, key)) return false
+                    imported[snapshotKey] = serialized
+                }
+            }
+            for ((path, value) in next) {
+                val uri = value.toUri()
+                val folder = incoming.singleOrNull { it.path == path } ?: return false
+                if (uri.scheme != "content" || uri.authority.isNullOrBlank() ||
+                    !containedMarker(path, folder.marker)) return false
+                if (current[path] != value && (File(path).exists() ||
+                        recovery.contains(hashOf(uri)) || recovery.contains("binding_${hashOf(uri)}"))) return false
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     /** Re-reads mappings and snapshots after a config/preferences replacement. */
     fun resumeAfterConfigImport(wasStarted: Boolean) {
-        if (wasStarted) {
-            startAll()
+        val resume = synchronized(lifecycleLock) {
+            if (!pausedForImport) return
+            pausedForImport = false
+            resumeRequested.also { resumeRequested = false }
+        }
+        if (resume && (wasStarted || !started)) {
+            // On timeout a blocking provider call can still be returning. Its old
+            // generation cannot commit. Delay restarting until its I/O lease ends.
+            val barrier = operations.writeLock()
+            if (barrier.tryLock()) {
+                barrier.unlock()
+                startAll()
+            } else {
+                scope.launch {
+                    barrier.lock()
+                    barrier.unlock()
+                    if (kotlin.coroutines.coroutineContext[Job]?.isActive == true) startAll()
+                }
+            }
         }
     }
 
@@ -468,7 +885,7 @@ class SafBridge(private val context: Context) {
     }
 
     private fun isCurrentLocked(bridge: Bridge): Boolean {
-        return started && bridges[bridge.folderPath]?.generation == bridge.generation &&
+        return !pausedForImport && started && bridges[bridge.folderPath]?.generation == bridge.generation &&
             bridges[bridge.folderPath] === bridge && bridge.active &&
             bridge.generationGate.isCurrent(bridge.generation)
     }
@@ -484,12 +901,39 @@ class SafBridge(private val context: Context) {
         val uri: Uri,
         val generation: Long,
         providerFirstBootstrap: Boolean,
+        private var validateBaseline: Boolean = false,
     ) {
 
         private val stateKey = hashOf(uri)
         private val forwardedDir = File(folderPath)
-        private val tree: SafTree = DocumentFileSafTree(context, uri)
-        private val inFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+        private var mirrorIdentity: String? = null
+        private var activeMarker = Constants.FILENAME_STFOLDER
+        private var markerToken: String? = null
+        private val tree: SafTree by lazy {
+            treeFactory(uri).also { if (it is DocumentFileSafTree) it.canCommit = ::canMutate }
+        }
+
+        /** Recheck the lease after blocking I/O, before publishing a staged write. */
+        private fun canMutate(): Boolean =
+            isCurrent(this) && validMirror(folderPath) && mirrorIdentity == directoryIdentity(folderPath) &&
+                markerIdentity(folderPath, activeMarker) == markerToken && hasUsableGrant(uri)
+
+        private fun checkedChild(relative: String): File {
+            if (!safeRelativePath(relative) || !canMutate()) throw IOException("Retired SAF operation")
+            val child = File(forwardedDir, relative)
+            if (child.canonicalFile != File(forwardedDir.canonicalFile, relative) ||
+                Files.isSymbolicLink(child.toPath())) throw IOException("Unsafe forwarded path")
+            return child
+        }
+        @Volatile var failed = false
+            private set
+        @Volatile var verified = false
+            private set
+        @Volatile var idleVerified = false
+            private set
+        @Volatile private var timedOut = false
+        val checking: Boolean get() = scheduler?.busy == true
+        val busy: Boolean get() = !timedOut && checking
         private var emptySafScans = 0
         val generationGate = GenerationGate(generation)
         private val dirtyPaths = DirtyPathTracker()
@@ -497,14 +941,19 @@ class SafBridge(private val context: Context) {
         private var providerFirstBootstrap = providerFirstBootstrap
         private val startStopLock = Any()
         private val providerObserver = ProviderObserver(context.contentResolver, uri) {
+            idleVerified = false
+            checkedBeforeSleep = false
             dirtyPaths.markSafRoot()
-            scheduler?.requestReconcile()
+            // Do not let notifications from a failed staged write create a retry loop.
+            if (!failed) scheduler?.requestReconcile()
         }
         private val forwardedObserver = ForwardedTreeObserver(
             root = forwardedDir,
             onChangeHint = { path ->
+                idleVerified = false
+                checkedBeforeSleep = false
                 dirtyPaths.markForwardedPath(path)
-                scheduler?.requestReconcile()
+                if (!failed) scheduler?.requestReconcile()
             },
         )
         @Volatile
@@ -518,9 +967,13 @@ class SafBridge(private val context: Context) {
         @Volatile
         var active = true
 
-        fun start() {
+        fun start(initial: Boolean = false) {
             synchronized(startStopLock) {
                 if (!active || scheduler != null) {
+                    return
+                }
+                if (!validMirror(folderPath)) {
+                    failed = true
                     return
                 }
                 forwardedDir.mkdirs()
@@ -529,20 +982,74 @@ class SafBridge(private val context: Context) {
                 } catch (e: Exception) {
                     // A provider may reject observer registration. The scheduler still starts
                     // and the periodic full reconciliation remains sufficient for correctness.
-                    Log.w(TAG, "start: Provider observer unavailable for [$folderPath]", e)
+                    Log.w(TAG, "Provider observer unavailable, using scheduled checks")
                 }
                 forwardedObserver.start()
                 val newScheduler = ReconcileScheduler(
                     scope = scope,
-                    reconcile = { full -> forwardPass(full) },
+                    reconcile = { full ->
+                        forwardPass(full)
+                        if (emptySafScans == 1) {
+                            // A provider may briefly expose an empty tree while loading.
+                            // The startup/idle barrier must include the confirmation pass.
+                            delay(EMPTY_CONFIRM_MS)
+                            forwardPass(full = true)
+                        }
+                    },
                     onFailure = { e ->
-                        Log.w(TAG, "reconcile: Failed for [$folderPath]", e)
+                        failed = true
+                        Log.w(TAG, "Reconcile failed generation=$generation kind=${e.javaClass.simpleName}")
                     },
                 )
                 scheduler = newScheduler
-                Log.i(TAG, "start: Forwarding [$folderPath], generation=$generation")
-                newScheduler.start()
+                val initialPass = !sleeping || initial || recovery.contains(stateKey) ||
+                    !prefs.contains(SharedPreferencesSnapshotStore.STATE_PREFIX + stateKey)
+                newScheduler.start(sleeping, initialPass)
             }
+        }
+
+        fun setSleeping(value: Boolean, catchUp: Boolean) {
+            val current = scheduler ?: return
+            current.setSleeping(value, catchUp)
+            if (value) {
+                if (checkedBeforeSleep && !current.busy && !failed) {
+                    recovery.edit().remove(stateKey).apply()
+                } else {
+                    // A forced stop or lost network cannot wait for provider I/O. Finish
+                    // locally without requesting another core for mirror -> provider work.
+                    current.requestReconcile(full = true)
+                }
+            }
+        }
+
+        suspend fun awaitVerification(starting: Boolean): Boolean {
+            idleVerified = false
+            val current = scheduler ?: return false
+            if (timedOut && current.busy) return false
+            val result = withTimeoutOrNull(CHECK_TIMEOUT_MS) { current.awaitFullPass() }
+            if (result == null) {
+                timedOut = true
+                failed = true
+                Log.w(TAG, "Provider check timed out generation=$generation")
+                return false
+            }
+            if (!isCurrent(this) || !result || !verified || failed) {
+                return false
+            }
+            if (starting) {
+                val identity = directoryIdentity(folderPath) ?: return false
+                val folder = configuredFolder(folderPath)
+                synchronized(lifecycleLock) {
+                    if (!isCurrentLocked(this)) return false
+                    if (!rememberSession(folderPath, stateKey, uri.toString(), identity, folder)) {
+                        failed = true
+                        return false
+                    }
+                }
+            } else if (!current.busy) idleVerified = true
+            // Forwarding a provider edit during the startup pass can itself queue
+            // a FileObserver hint. Fold that into this session and recheck at idle.
+            return starting || !current.busy
         }
 
         fun stop() {
@@ -560,18 +1067,34 @@ class SafBridge(private val context: Context) {
             currentScheduler?.stop()
         }
 
-        suspend fun forwardPass(full: Boolean) = kotlinx.coroutines.withContext(Dispatchers.IO) {
-            if (!inFlight.compareAndSet(false, true)) {
-                return@withContext
-            }
+        suspend fun forwardPass(full: Boolean) = withContext(io) {
+            val lease = operations.readLock()
+            lease.lock()
+            idleVerified = false
             val requested = dirtyPaths.take()
             try {
                 if (!isCurrent(this@Bridge)) {
                     // Stopped between the last poll iteration and this one.
                     return@withContext
                 }
+                if (!hasUsableGrant(uri) || !validMirror(folderPath) || !forwardedDir.isDirectory) {
+                    throw IOException("SAF grant or mirror unavailable")
+                }
+                val identity = directoryIdentity(folderPath) ?: throw IOException("Mirror unavailable")
+                val folder = configuredFolder(folderPath)
+                val marker = folder?.marker ?: Constants.FILENAME_STFOLDER
+                val sentinel = markerIdentity(folderPath, marker)
+                if (mirrorIdentity != null && identity != mirrorIdentity ||
+                    !boundToMirror(folderPath, stateKey, uri.toString(), folder)) {
+                    throw IOException("Unverified mirror identity")
+                }
+                mirrorIdentity = identity
+                activeMarker = marker
+                markerToken = sentinel
+                val forceFull = full || requested.full || validateBaseline || providerFirstBootstrap || failed
                 val last = loadState(stateKey)
-                val requestedScopes = if (full || requested.full) {
+                if (last.keys.any { !safeRelativePath(it) }) throw IOException("Invalid snapshot path")
+                val requestedScopes = if (forceFull) {
                     listOf("")
                 } else {
                     coalesceScopes(requested.roots)
@@ -588,16 +1111,29 @@ class SafBridge(private val context: Context) {
                     }
                     // A subtree may have been created/deleted between the observer event and
                     // this scan. Re-read the root rather than guessing that the subtree is empty.
-                    Log.i(TAG, "forwardPass: [$stateKey] Subtree scan unavailable, retrying full scan", e)
+                    Log.i(TAG, "forwardPass: generation=$generation Subtree scan unavailable, retrying full scan")
                     scanScopes(listOf(""), last)
                 }
                 if (!isCurrent(this@Bridge)) {
                     return@withContext
                 }
+                if (!hasUsableGrant(uri) || directoryIdentity(folderPath) != identity ||
+                    markerIdentity(folderPath, marker) != sentinel) {
+                    throw IOException("Grant or mirror changed during scan")
+                }
+                if (validateBaseline) {
+                    val local = scans.single().forwarded
+                    if (last.keys.any { it !in local } && !recovering(folderPath, stateKey)) {
+                        if (recovery.contains(stateKey) || local.keys.any { it !in last }) {
+                            throw IOException("Unverified mirror deletion")
+                        }
+                        providerFirstBootstrap = true
+                    }
+                    validateBaseline = false
+                }
 
-                // A single failed/empty provider scan (transient provider error) must
-                // never wipe the whole tree; require two consecutive empty scans
-                // before accepting a genuinely emptied provider.
+                // A transient empty cursor needs a retry. Repeating the same empty
+                // observation still cannot prove a destructive whole-tree deletion.
                 val providerLooksEmpty = scans.any { scan ->
                     scan.saf.isEmpty() && (
                         entriesInScope(last, scan.scope).isNotEmpty() ||
@@ -605,23 +1141,21 @@ class SafBridge(private val context: Context) {
                         )
                 }
                 if (providerLooksEmpty) {
+                    if (providerFirstBootstrap && scans.any { it.forwarded.isNotEmpty() }) {
+                        throw IOException("Unverified empty provider at bootstrap")
+                    }
                     emptySafScans++
                     if (emptySafScans < 2) {
-                        dirtyPaths.restore(requested.copy(full = full || requested.full))
-                        scheduler?.requestReconcile()
-                        Log.w(
-                            TAG, "forwardPass: [$stateKey] Provider scan empty while " +
-                                "snapshot holds ${last.size} entries; skipping this pass"
-                        )
+                        dirtyPaths.restore(requested.copy(full = true))
+                        Log.w(TAG, "Confirming unexpected empty provider generation=$generation")
                         return@withContext
                     }
-                    Log.w(TAG, "forwardPass: [$stateKey] Provider empty $emptySafScans x in a row; accepting deletions")
-                } else {
-                    emptySafScans = 0
                 }
+                emptySafScans = 0
 
                 val updated = LinkedHashMap(last)
                 var appliedForwardedAny = false
+                var complete = true
                 var hasWork = false
                 val summaries = ArrayList<String>()
                 for (scan in scans) {
@@ -639,9 +1173,31 @@ class SafBridge(private val context: Context) {
                         lastScope
                     }
                     val plan = MirrorMerge.plan(scan.saf, scan.forwarded, mergeBaseline)
+                    if (scan.saf.isEmpty() && plan.deleteInForwarded.isNotEmpty()) {
+                        throw IOException("Provider unexpectedly empty")
+                    }
+                    if (sentinel == null && (plan.deleteInSaf.isNotEmpty() || plan.deleteInForwarded.isNotEmpty())) {
+                        throw IOException("Missing marker for deletion")
+                    }
+                    if (plan.deleteInForwarded.any { marker == it || marker.startsWith("$it/") } ||
+                        plan.deleteInSaf.any { marker == it || marker.startsWith("$it/") }) {
+                        throw IOException("Refusing to delete a configured marker")
+                    }
+                    if (plan.hasWork() || !sleeping && forceFull) {
+                        synchronized(lifecycleLock) {
+                            if (!isCurrentLocked(this@Bridge)) return@withContext
+                            if (!rememberSession(folderPath, stateKey, uri.toString(), identity, folder)) {
+                                throw IOException("Cannot persist pending mirror session")
+                            }
+                        }
+                    }
                     val appliedFwd = applyToForwardedDir(plan, tree)
-                    val appliedSaf = applyToSaf(plan)
-                    val verified = MirrorMerge.verifiedResult(plan, appliedFwd, appliedSaf, mergeBaseline)
+                    val verifiedUploads = HashMap<String, NodeInfo>()
+                    val appliedSaf = applyToSaf(plan, verifiedUploads)
+                    if (!plan.fullyApplied(appliedFwd, appliedSaf)) complete = false
+                    val verified = MirrorMerge.verifiedResult(
+                        plan, appliedFwd, appliedSaf, mergeBaseline, verifiedUploads
+                    )
                     replaceScope(updated, scan.scope, verified)
                     appliedForwardedAny = appliedForwardedAny || appliedFwd.isNotEmpty()
                     hasWork = hasWork || plan.hasWork()
@@ -656,42 +1212,57 @@ class SafBridge(private val context: Context) {
                 // unregister just cleared and turn the next re-add into a
                 // provider-wide deletion.
                 if (!isCurrent(this@Bridge)) {
-                    Log.i(TAG, "forwardPass: [$stateKey] Bridge stopped mid-pass, not persisting state")
+                    Log.i(TAG, "forwardPass: generation=$generation Bridge stopped mid-pass, not persisting state")
                     return@withContext
+                }
+                if (!hasUsableGrant(uri) || directoryIdentity(folderPath) != identity ||
+                    markerIdentity(folderPath, marker) != sentinel) {
+                    throw IOException("Grant or mirror changed during write")
                 }
                 val committed = synchronized(lifecycleLock) {
                     if (!isCurrentLocked(this@Bridge)) {
                         false
                     } else {
                         generationGate.commitIfCurrent(generation) {
-                            saveState(stateKey, updated)
+                            if (last != updated || !prefs.contains(SharedPreferencesSnapshotStore.STATE_PREFIX + stateKey)) {
+                                saveState(stateKey, updated)
+                            }
                             providerFirstBootstrap = false
+                            if (hasWork) revisions.incrementAndGet()
+                            if (complete) {
+                                verified = true
+                                failed = false
+                                timedOut = false
+                                if (sleeping && forceFull) recovery.edit().remove(stateKey).apply()
+                            }
                         }
                     }
                 }
                 if (!committed) {
-                    Log.i(TAG, "forwardPass: [$stateKey] Generation invalid before commit")
+                    Log.i(TAG, "forwardPass: generation=$generation Generation invalid before commit")
                     return@withContext
                 }
                 if (hasWork) {
-                    Log.i(TAG, "forwardPass: [$stateKey] ${summaries.joinToString("; ")}")
+                    Log.i(TAG, "Reconciled generation=$generation ${summaries.joinToString("; ")}")
                 }
                 // The core cannot be assumed to observe the app-private working tree. Nudge it
                 // after a committed forwarded change instead of waiting for its scan interval.
-                if (appliedForwardedAny && isCurrent(this@Bridge)) {
-                    onForwardedDirChanged?.invoke(folderPath)
+                if (appliedForwardedAny) synchronized(lifecycleLock) {
+                    if (isCurrentLocked(this@Bridge)) onForwardedDirChanged?.invoke(folderPath)
                 }
+                if (!complete) throw IOException("Unverified SAF operations remain")
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (isCurrent(this@Bridge)) {
                     // An unknown scan or apply failure leaves the invalidation pending. The
                     // periodic full fallback will retry even if the provider sends no event.
-                    dirtyPaths.restore(requested.copy(full = full || requested.full))
+                    emptySafScans = 0
+                    dirtyPaths.restore(requested.copy(full = true))
                 }
                 throw e
             } finally {
-                inFlight.set(false)
+                lease.unlock()
             }
         }
 
@@ -699,11 +1270,19 @@ class SafBridge(private val context: Context) {
             scopes: List<String>,
             last: Map<String, NodeInfo>,
         ): List<ScopeScan> {
+            val full = "" in scopes
+            if (full) fullScans.incrementAndGet() else scopedScans.incrementAndGet()
             return scopes.map { scope ->
                 val safMetadata = if (scope.isEmpty()) tree.scan() else tree.scanSubtree(scope)
+                if (safMetadata.keys.any { !safeRelativePath(it) }) throw IOException("Unsafe provider path")
                 val forwardedMetadata = scanForwardedSubtree(forwardedDir, scope)
+                if (forwardedMetadata.keys.any { !safeRelativePath(it) }) throw IOException("Unsafe mirror path")
                 val (saf, forwarded) = addContentHashes(safMetadata, forwardedMetadata, last)
                 ScopeScan(scope, saf, forwarded)
+            }.also {
+                if (full || scopedScans.get() % 32L == 0L) {
+                    Log.i(TAG, "metrics full=${fullScans.get()} scoped=${scopedScans.get()} hashes=${ContentHasher.count}")
+                }
             }
         }
 
@@ -826,7 +1405,7 @@ class SafBridge(private val context: Context) {
                 if (deleteForwardedNode(path, plan.forwardedAtScan[path])) {
                     applied.add(path)
                 } else {
-                    Log.w(TAG, "applyToForwardedDir: Failed to delete $path")
+                    Log.w(TAG, "applyToForwardedDir: Failed to delete")
                 }
             }
             for (path in plan.makeDirsInForwarded) {
@@ -836,14 +1415,14 @@ class SafBridge(private val context: Context) {
                 if (createForwardedDirectory(path, plan.forwardedAtScan[path])) {
                     applied.add(path)
                 } else {
-                    Log.w(TAG, "applyToForwardedDir: Failed to create dir $path")
+                    Log.w(TAG, "applyToForwardedDir: Failed to create dir")
                 }
             }
             for ((path, info) in plan.copyToForwarded) {
                 if (!isCurrent(this@Bridge)) {
                     break
                 }
-                val target = File(forwardedDir, path)
+                val target = checkedChild(path)
                 if (!AtomicFileCopy.copy(
                         openInput = { tree.open(path) },
                         target = target,
@@ -853,10 +1432,10 @@ class SafBridge(private val context: Context) {
                         expectedTargetKnown = true,
                         expectedTarget = plan.forwardedAtScan[path],
                         backupDir = File(bridgeRoot, stateKey + ".replace-backups"),
-                        beforeReplace = { check(isCurrent(this@Bridge)) },
+                        beforeReplace = { checkedChild(path) },
                     )
                 ) {
-                    Log.w(TAG, "applyToForwardedDir: Failed to safely forward $path")
+                    Log.w(TAG, "applyToForwardedDir: Failed to safely forward")
                     continue
                 }
                 applied.add(path)
@@ -865,7 +1444,7 @@ class SafBridge(private val context: Context) {
         }
 
         private fun deleteForwardedNode(path: String, expected: NodeInfo?): Boolean {
-            val target = File(forwardedDir, path)
+            val target = checkedChild(path)
             if (!target.exists()) return expected == null
             if (!matchesForwardedNode(target, expected)) return false
             if (target.isDirectory) {
@@ -874,7 +1453,7 @@ class SafBridge(private val context: Context) {
                     // Internal markers are intentionally omitted from snapshots. Remove only
                     // those after moving the directory out of the synced tree; if a concurrent
                     // user child appeared, restore the directory and leave it untouched.
-                    if (children.any { !isSyncthingInternalName(it.name) }) return false
+                    if (children.any { !isDisposableBridgeMetadata(it.name) }) return false
                     val backup = File(
                         bridgeRoot,
                         "${stateKey}.delete-${java.util.UUID.randomUUID()}",
@@ -884,7 +1463,7 @@ class SafBridge(private val context: Context) {
                         backup.renameTo(target)
                         return false
                     }
-                    if (movedChildren.any { !isSyncthingInternalName(it.name) }) {
+                    if (movedChildren.any { !isDisposableBridgeMetadata(it.name) }) {
                         backup.renameTo(target)
                         return false
                     }
@@ -895,11 +1474,11 @@ class SafBridge(private val context: Context) {
                     return true
                 }
             }
-            return target.delete()
+            return checkedChild(path).delete()
         }
 
         private fun createForwardedDirectory(path: String, expected: NodeInfo?): Boolean {
-            val target = File(forwardedDir, path)
+            val target = checkedChild(path)
             if (target.isDirectory) return expected?.isDir != false
             val parent = target.parentFile ?: return false
             if (!parent.isDirectory && !parent.mkdirs()) return false
@@ -937,33 +1516,36 @@ class SafBridge(private val context: Context) {
          * Applies the forwarded-dir->provider part of [plan]; paths in the returned
          * set reached the target state on the provider side.
          */
-        private fun applyToSaf(plan: MirrorMerge.Plan): Set<String> {
+        private fun applyToSaf(
+            plan: MirrorMerge.Plan,
+            verifiedUploads: MutableMap<String, NodeInfo>,
+        ): Set<String> {
             val applied = HashSet<String>()
             for (path in plan.deleteInSaf) {
                 if (!isCurrent(this@Bridge)) {
                     return applied
                 }
-                if (tree.delete(path, plan.safAtScan[path])) {
+                if (canMutate() && tree.delete(path, plan.safAtScan[path])) {
                     applied.add(path)
                 } else {
-                    Log.w(TAG, "applyToSaf: Failed to delete $path")
+                    Log.w(TAG, "applyToSaf: Failed to delete")
                 }
             }
             for (path in plan.makeDirsInSaf) {
                 if (!isCurrent(this@Bridge)) {
                     return applied
                 }
-                if (tree.createDir(path, plan.safAtScan[path])) {
+                if (canMutate() && tree.createDir(path, plan.safAtScan[path])) {
                     applied.add(path)
                 } else {
-                    Log.w(TAG, "applyToSaf: Failed to create dir $path")
+                    Log.w(TAG, "applyToSaf: Failed to create dir")
                 }
             }
             for (path in plan.copyToSaf) {
                 if (!isCurrent(this@Bridge)) {
                     return applied
                 }
-                val source = File(forwardedDir, path)
+                val source = checkedChild(path)
                 if (!source.isFile) {
                     continue
                 }
@@ -982,13 +1564,16 @@ class SafBridge(private val context: Context) {
                                 plan.safAtScan[path],
                             )
                         ) {
+                            // Provider mtimes are unknown after a write. Retain the verified hash
+                            // so an immediate, equal-length edit is visible on the very next pass.
+                            verifiedUploads[path] = verifiedSourceInfo.copy(mtime = 0L)
                             applied.add(path)
                         } else {
-                            Log.w(TAG, "applyToSaf: Failed to write $path")
+                            Log.w(TAG, "applyToSaf: Failed to write")
                         }
                     }
                 } catch (e: IOException) {
-                    Log.w(TAG, "applyToSaf: Failed to forward $path", e)
+                    Log.w(TAG, "applyToSaf: Failed to forward")
                 }
             }
             return applied
@@ -1032,6 +1617,11 @@ internal object MirrorMerge {
                 makeDirsInSaf.isNotEmpty() || copyToSaf.isNotEmpty()
         }
 
+        fun fullyApplied(forwarded: Set<String>, provider: Set<String>): Boolean =
+            forwarded.containsAll(deleteInForwarded) && forwarded.containsAll(makeDirsInForwarded) &&
+                copyToForwarded.all { it.first in forwarded } && provider.containsAll(deleteInSaf) &&
+                provider.containsAll(makeDirsInSaf) && provider.containsAll(copyToSaf)
+
         fun summary(): String {
             return "toFwd[-%d +dirs %d +files %d] toSaf[-%d +dirs %d +files %d]".format(
                 deleteInForwarded.size, makeDirsInForwarded.size, copyToForwarded.size,
@@ -1060,6 +1650,7 @@ internal object MirrorMerge {
         appliedFwd: Set<String>,
         appliedSaf: Set<String>,
         baseline: Map<String, SafBridge.NodeInfo>,
+        verifiedUploads: Map<String, SafBridge.NodeInfo> = emptyMap(),
     ): Map<String, SafBridge.NodeInfo> {
         val touchedFwd = (plan.deleteInForwarded + plan.makeDirsInForwarded +
             plan.copyToForwarded.map { it.first }).toSet()
@@ -1080,7 +1671,7 @@ internal object MirrorMerge {
             if ((!touchedFwd.contains(path) || appliedFwd.contains(path)) &&
                 (!touchedSaf.contains(path) || appliedSaf.contains(path))
             ) {
-                val target = plan.result[path]
+                val target = verifiedUploads[path] ?: plan.result[path]
                 if (target == null) {
                     result.remove(path)
                 } else {
@@ -1359,6 +1950,7 @@ internal interface SafTree {
  * beats speed here.
  */
 internal class DocumentFileSafTree(private val context: Context, treeUri: Uri) : SafTree {
+    internal var canCommit: () -> Boolean = { true }
 
     companion object {
 
@@ -1392,7 +1984,7 @@ internal class DocumentFileSafTree(private val context: Context, treeUri: Uri) :
             val existing = dir.findFile(segment)
             dir = when {
                 existing != null && existing.isDirectory -> existing
-                existing == null -> dir.createDirectory(segment) ?: return null
+                existing == null && canCommit() -> dir.createDirectory(segment) ?: return null
                 else -> return null // A file blocks the directory we need.
             } ?: return null
         }
@@ -1426,10 +2018,14 @@ internal class DocumentFileSafTree(private val context: Context, treeUri: Uri) :
             for (child in children) {
                 val name = child.name
                     ?: throw IOException("Provider returned an unnamed document for ${child.uri}")
+                if (name.isEmpty() || name == "." || name == ".." || '/' in name || '\u0000' in name) {
+                    throw IOException("Invalid provider document name")
+                }
                 if (isSyncthingInternalName(name)) {
                     continue
                 }
                 val path = if (prefix.isEmpty()) name else "$prefix/$name"
+                if (path in result) throw IOException("Ambiguous provider document name")
                 if (child.isDirectory) {
                     result[path] = SafBridge.NodeInfo(isDir = true)
                     walk(child, path)
@@ -1459,9 +2055,13 @@ internal class DocumentFileSafTree(private val context: Context, treeUri: Uri) :
                 childrenUri,
                 arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID),
                 null, null, null
-            )?.use { it.count }
+            )?.use {
+                if (it.extras.getBoolean(DocumentsContract.EXTRA_LOADING) ||
+                    it.extras.containsKey(DocumentsContract.EXTRA_ERROR)
+                ) null else it.count
+            }
         } catch (e: Exception) {
-            Log.w(TAG, "childCount: query failed for ${dir.uri}", e)
+            Log.w(TAG, "childCount: query failed")
             null
         }
     }
@@ -1471,7 +2071,7 @@ internal class DocumentFileSafTree(private val context: Context, treeUri: Uri) :
             val node = resolve(path) ?: return null
             context.contentResolver.openInputStream(node.uri)
         } catch (e: Exception) {
-            Log.w(TAG, "open: Failed to open $path", e)
+            Log.w(TAG, "open: Failed to open")
             null
         }
     }
@@ -1484,7 +2084,7 @@ internal class DocumentFileSafTree(private val context: Context, treeUri: Uri) :
             val name = path.substringAfterLast('/')
             val existing = parent.findFile(name)
             if (existing == null) {
-                return expectedTarget == null && parent.createDirectory(name) != null
+                return expectedTarget == null && canCommit() && parent.createDirectory(name) != null
             }
             if (existing.isDirectory) {
                 return expectedTarget?.isDir == true
@@ -1493,7 +2093,7 @@ internal class DocumentFileSafTree(private val context: Context, treeUri: Uri) :
                 return false
             }
             val backupName = ".syncthing.saf-bridge-${java.util.UUID.randomUUID()}"
-            if (!existing.renameTo(backupName)) return false
+            if (!canCommit() || !existing.renameTo(backupName)) return false
             val backup = parent.findFile(backupName)
             val created = parent.createDirectory(name)
             if (created == null) {
@@ -1503,7 +2103,7 @@ internal class DocumentFileSafTree(private val context: Context, treeUri: Uri) :
             backup?.delete()
             true
         } catch (e: Exception) {
-            Log.w(TAG, "createDir: Failed to create $path", e)
+            Log.w(TAG, "createDir: Failed to create")
             false
         }
     }
@@ -1540,13 +2140,13 @@ internal class DocumentFileSafTree(private val context: Context, treeUri: Uri) :
                 } ?: return false
                 if (staged.length() != 0L && staged.length() != sourceInfo.size) return false
                 if (documentContentHash(staged) != sourceInfo.contentHash) return false
-                if (!isObservedNodeStillCurrent(path, expectedTarget)) return false
+                if (!isObservedNodeStillCurrent(path, expectedTarget) || !canCommit()) return false
 
                 var backup: DocumentFile? = null
                 if (existing != null) {
                     if (existing.isDirectory && !containsOnlyInternalChildren(existing)) return false
                     val backupName = ".syncthing.saf-bridge-${java.util.UUID.randomUUID()}"
-                    if (!existing.renameTo(backupName)) return false
+                    if (!canCommit() || !existing.renameTo(backupName)) return false
                     backup = parent.findFile(backupName)
                     if (backup == null) {
                         existing.renameTo(name)
@@ -1558,17 +2158,18 @@ internal class DocumentFileSafTree(private val context: Context, treeUri: Uri) :
                     }
                 }
 
-                if (!staged.renameTo(name)) {
+                if (!canCommit() || !staged.renameTo(name)) {
                     backup?.renameTo(name)
                     return false
                 }
                 stagedInstalled = true
                 val installed = parent.findFile(name)
-                val verified = installed != null && !installed.isDirectory &&
+                val verified = installed != null && installed.uri == staged.uri && !installed.isDirectory &&
                     documentContentHash(installed) == sourceInfo.contentHash
                 if (!verified) {
-                    installed?.delete()
-                    backup?.renameTo(name)
+                    // A provider can pick a different name, or another writer can replace
+                    // this document immediately after rename. Never unlink by name or
+                    // restore over unverified content. Keep the previous copy for recovery.
                     return false
                 }
                 if (backup?.isDirectory == true) {
@@ -1576,7 +2177,7 @@ internal class DocumentFileSafTree(private val context: Context, treeUri: Uri) :
                     // after the replacement is installed; a leftover hidden backup is safer
                     // than deleting anything the provider reports as user data.
                     if (deleteInternalChildren(backup) && !backup.delete()) {
-                        Log.w(TAG, "writeFile: Could not remove hidden directory backup for $path")
+                        Log.w(TAG, "writeFile: Could not remove hidden directory backup")
                     }
                 } else {
                     backup?.delete()
@@ -1586,7 +2187,7 @@ internal class DocumentFileSafTree(private val context: Context, treeUri: Uri) :
                 if (!stagedInstalled) staged.delete()
             }
         } catch (e: Exception) {
-            Log.w(TAG, "writeFile: Failed to write $path", e)
+            Log.w(TAG, "writeFile: Failed to write")
             false
         }
     }
@@ -1624,13 +2225,12 @@ internal class DocumentFileSafTree(private val context: Context, treeUri: Uri) :
     private fun verifiedChildren(document: DocumentFile): List<DocumentFile>? {
         if (!document.isDirectory) return null
         val expectedCount = childCount(document) ?: return null
-        val children = document.listFiles().toList()
-        return children.takeIf { it.size == expectedCount }
+        return document.listFiles().toList().takeIf { it.size == expectedCount }
     }
 
     private fun containsOnlyInternalChildren(document: DocumentFile): Boolean {
         val children = verifiedChildren(document) ?: return false
-        return children.all { isSyncthingInternalName(it.name ?: return false) }
+        return children.all { isDisposableBridgeMetadata(it.name ?: return false) }
     }
 
     /** Removes a subtree already proven to be internal-only, never arbitrary provider children. */
@@ -1638,7 +2238,7 @@ internal class DocumentFileSafTree(private val context: Context, treeUri: Uri) :
         val children = verifiedChildren(document) ?: return false
         for (child in children) {
             val name = child.name ?: return false
-            if (!isSyncthingInternalName(name)) return false
+            if (!isDisposableBridgeMetadata(name)) return false
             if (child.isDirectory && !deleteInternalSubtree(child)) return false
             if (!child.delete()) return false
         }
@@ -1661,7 +2261,7 @@ internal class DocumentFileSafTree(private val context: Context, treeUri: Uri) :
             // verified snapshot drop entries deleted independently on both sides.
             val document = resolve(path) ?: return expectedTarget == null
             if (!matchesObserved(document, expectedTarget)) return false
-            if (!document.isDirectory || isEmptyDirectory(document)) return document.delete()
+            if (!document.isDirectory || isEmptyDirectory(document)) return canCommit() && document.delete()
 
             // Directories can contain hidden Syncthing metadata excluded from scans. Move the
             // directory out of the visible path first, recheck its children, and delete only an
@@ -1670,7 +2270,7 @@ internal class DocumentFileSafTree(private val context: Context, treeUri: Uri) :
             val parent = resolveParent(path) ?: return false
             val name = path.substringAfterLast('/')
             val backupName = ".syncthing.saf-bridge-${java.util.UUID.randomUUID()}"
-            if (!document.renameTo(backupName)) return false
+            if (!canCommit() || !document.renameTo(backupName)) return false
             val backup = parent.findFile(backupName)
             if (backup == null) {
                 document.renameTo(name)
@@ -1690,7 +2290,7 @@ internal class DocumentFileSafTree(private val context: Context, treeUri: Uri) :
             }
             true
         } catch (e: Exception) {
-            Log.w(TAG, "delete: Failed to delete $path", e)
+            Log.w(TAG, "delete: Failed to delete")
             false
         }
     }

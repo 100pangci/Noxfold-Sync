@@ -1055,4 +1055,28 @@
 
     <string name="hide_from_recents_title">Сакриј из недавних апликација</string>
     <string name="hide_from_recents_summary">Сакрива апликацију са листе недавних задатака док се синхронизација наставља у позадини. Можете је отворити из покретача апликација или обавештења.</string>
+
+    <!-- Smart sync -->
+    <string name="smart_title">Паметна синхронизација</string>
+    <string name="smart_summary">Синхронизује при промени датотека и повремено проверава измене. Језгро мирује кад нема активности.</string>
+    <string name="smart_schedule_paused">Паметна синхронизација паузира овај распоред. Искључите је да бисте вратили подешавања.</string>
+    <string name="smart_wifi">Провера измена при повезивању са изабраним Wi-Fi мрежама</string>
+    <string name="smart_charging">Занемари минимални ниво батерије током пуњења</string>
+    <string name="smart_once">Синхронизуј једном</string>
+    <string name="smart_debounce">Чекање после локалних измена (с)</string>
+    <string name="smart_idle">Неактивност пре мировања (с)</string>
+    <string name="smart_interval">Интервал удаљене провере (мин)</string>
+    <string name="smart_offline">Чекање на друге уређаје (мин)</string>
+    <string name="smart_battery">Минимални ниво батерије (%)</string>
+    <string name="smart_restore">Врати подразумеване вредности</string>
+    <string name="smart_waiting">Чекање на услове за покретање</string>
+    <string name="smart_low_battery">Синхронизација паузирана због слабе батерије</string>
+    <string name="smart_incomplete">Синхронизација није довршена</string>
+    <string name="smart_accepted">Синхронизација затражена</string>
+    <string name="smart_blocked">Услови покретања не дозвољавају синхронизацију</string>
+    <string name="smart_no_folders">Нема доступних дељених фасцикли</string>
+    <string name="smart_sleeping">Језгро синхронизације мирује</string>
+    <string name="smart_running">Провера измена и синхронизација</string>
+    <string name="saf_import_unsafe">Увоз је паузиран. Вратите дозволу за приступ првобитној SAF фасцикли и сачекајте да се упишу измене на чекању. Затим покушајте поново.</string>
+    <string name="saf_remap_unsafe">У овој фасцикли има измена на чекању. Поново дозволите приступ првобитној фасцикли и сачекајте да се упис заврши.</string>
 </resources>

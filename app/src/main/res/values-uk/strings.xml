@@ -1055,4 +1055,28 @@
 
     <string name="hide_from_recents_title">Приховати зі списку нещодавніх програм</string>
     <string name="hide_from_recents_summary">Приховує програму зі списку нещодавніх завдань, не перериваючи фонову синхронізацію. Її можна відкрити з головного екрана або зі сповіщення.</string>
+
+    <!-- Smart sync -->
+    <string name="smart_title">Розумна синхронізація</string>
+    <string name="smart_summary">Синхронізація при зміні файлів і регулярна перевірка оновлень. Під час простою ядро засинає.</string>
+    <string name="smart_schedule_paused">Розумна синхронізація призупиняє розклад. Вимкніть її, щоб відновити ці налаштування.</string>
+    <string name="smart_wifi">Перевіряти зміни після підключення до вибраних мереж Wi-Fi</string>
+    <string name="smart_charging">Ігнорувати поріг заряду під час заряджання</string>
+    <string name="smart_once">Синхронізувати раз</string>
+    <string name="smart_debounce">Очікування після локальних змін (с)</string>
+    <string name="smart_idle">Простій до сну (с)</string>
+    <string name="smart_interval">Інтервал перевірки інших пристроїв (хв)</string>
+    <string name="smart_offline">Очікування інших пристроїв (хв)</string>
+    <string name="smart_battery">Мінімальний заряд (%)</string>
+    <string name="smart_restore">Відновити типові значення</string>
+    <string name="smart_waiting">Очікування умов запуску</string>
+    <string name="smart_low_battery">Синхронізацію призупинено через низький заряд</string>
+    <string name="smart_incomplete">Синхронізацію не завершено</string>
+    <string name="smart_accepted">Запит на синхронізацію надіслано</string>
+    <string name="smart_blocked">Умови запуску не дозволяють синхронізацію</string>
+    <string name="smart_no_folders">Немає доступних спільних тек</string>
+    <string name="smart_sleeping">Ядро синхронізації спить</string>
+    <string name="smart_running">Перевірка змін і синхронізація</string>
+    <string name="saf_import_unsafe">Імпорт призупинено. Відновіть доступ до початкової папки SAF і дочекайтеся запису всіх змін у черзі. Потім повторіть спробу.</string>
+    <string name="saf_remap_unsafe">У цій папці є незбережені зміни. Знову надайте доступ до початкової папки та дочекайтеся завершення запису.</string>
 </resources>

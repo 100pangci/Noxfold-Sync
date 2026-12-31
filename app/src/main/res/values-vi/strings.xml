@@ -1055,4 +1055,28 @@
 
     <string name="hide_from_recents_title">Ẩn khỏi ứng dụng gần đây</string>
     <string name="hide_from_recents_summary">Ẩn ứng dụng khỏi danh sách tác vụ gần đây trong khi quá trình đồng bộ hóa nền vẫn tiếp tục. Bạn có thể mở ứng dụng từ trình khởi chạy hoặc thông báo.</string>
+
+    <!-- Smart sync -->
+    <string name="smart_title">Đồng bộ thông minh</string>
+    <string name="smart_summary">Đồng bộ khi tệp thay đổi và kiểm tra định kỳ. Bộ máy đồng bộ sẽ ngủ khi rảnh.</string>
+    <string name="smart_schedule_paused">Đồng bộ thông minh tạm dừng lịch này. Tắt tính năng để khôi phục cài đặt trước đó.</string>
+    <string name="smart_wifi">Kiểm tra thay đổi khi kết nối Wi-Fi đã chọn</string>
+    <string name="smart_charging">Bỏ qua mức pin tối thiểu khi sạc</string>
+    <string name="smart_once">Đồng bộ một lần</string>
+    <string name="smart_debounce">Chờ sau thay đổi cục bộ (giây)</string>
+    <string name="smart_idle">Thời gian rảnh trước khi ngủ (giây)</string>
+    <string name="smart_interval">Khoảng kiểm tra từ xa (phút)</string>
+    <string name="smart_offline">Chờ thiết bị khác (phút)</string>
+    <string name="smart_battery">Mức pin tối thiểu (%)</string>
+    <string name="smart_restore">Khôi phục mặc định</string>
+    <string name="smart_waiting">Đang chờ đủ điều kiện chạy</string>
+    <string name="smart_low_battery">Tạm dừng đồng bộ do pin yếu</string>
+    <string name="smart_incomplete">Đồng bộ chưa hoàn tất</string>
+    <string name="smart_accepted">Đã yêu cầu đồng bộ</string>
+    <string name="smart_blocked">Điều kiện chạy không cho phép đồng bộ</string>
+    <string name="smart_no_folders">Không có thư mục chia sẻ khả dụng</string>
+    <string name="smart_sleeping">Bộ máy đồng bộ đang ngủ</string>
+    <string name="smart_running">Đang kiểm tra thay đổi và đồng bộ</string>
+    <string name="saf_import_unsafe">Đã tạm dừng nhập. Hãy cấp lại quyền truy cập vào thư mục SAF ban đầu và chờ ghi xong các thay đổi đang chờ xử lý, sau đó thử lại.</string>
+    <string name="saf_remap_unsafe">Thư mục này có các thay đổi đang chờ xử lý. Hãy cấp lại quyền truy cập vào thư mục ban đầu và chờ ghi xong các thay đổi.</string>
 </resources>

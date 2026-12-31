@@ -3,9 +3,12 @@ package com.nutomic.syncthingandroid.receiver
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.UserManager
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import com.nutomic.syncthingandroid.service.AppPrefs
 import com.nutomic.syncthingandroid.service.SyncthingService
+import com.nutomic.syncthingandroid.util.JobUtils
 
 class BootReceiver : BroadcastReceiver() {
 
@@ -20,12 +23,21 @@ class BootReceiver : BroadcastReceiver() {
             return
         }
 
-        // Check if we should (re)start now.
-        if (!AppPrefs.getStartServiceOnBoot(context)) {
-            return
+        // BOOT_COMPLETED is delivered after unlock. Never read credential-protected
+        // preferences in an earlier package callback.
+        if (context.getSystemService(UserManager::class.java)?.isUserUnlocked != true) return
+        JobUtils.checkBoot(context)
+        val state = JobUtils.runtime(context)
+        if (!AppPrefs.getStartServiceOnBoot(context) || state.getBoolean(JobUtils.EXIT, false) ||
+            bootCompleted && state.getBoolean(JobUtils.BOOT_HANDLED, false)) return
+        try {
+            startServiceCompat(context)
+            if (bootCompleted) state.edit { putBoolean(JobUtils.BOOT_HANDLED, true) }
+        } catch (_: IllegalStateException) {
+            android.util.Log.i("SmartSync", "boot deferred")
+        } catch (_: SecurityException) {
+            android.util.Log.i("SmartSync", "boot permission unavailable")
         }
-
-        startServiceCompat(context)
     }
 
     companion object {
@@ -34,6 +46,7 @@ class BootReceiver : BroadcastReceiver() {
          * background (boot, package replacement, broadcast automation).
          */
         fun startServiceCompat(context: Context) {
+            if (JobUtils.runtime(context).getBoolean(JobUtils.EXIT, false)) return
             ContextCompat.startForegroundService(
                 context,
                 Intent(context, SyncthingService::class.java),

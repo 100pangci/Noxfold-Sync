@@ -150,10 +150,12 @@ class MainActivity : SyncthingActivity(), OnServiceStateChangeListener {
 
         // SyncthingService needs to be started from this activity as the user
         // can directly launch this activity from the recent activity switcher.
-        val serviceIntent = Intent(this, SyncthingService::class.java)
-        startForegroundService(serviceIntent)
-
-        handleExitIntent(intent)
+        if (intent?.action == ACTION_EXIT) {
+            handleExitIntent(intent)
+            return
+        }
+        com.nutomic.syncthingandroid.util.JobUtils.opened(this)
+        startForegroundService(Intent(this, SyncthingService::class.java))
 
         // Restore unsaved edit drafts before the composition runs: the editors'
         // one-shot init skips reloading the config when the holder is populated,
@@ -423,6 +425,7 @@ class MainActivity : SyncthingActivity(), OnServiceStateChangeListener {
         val action = intent?.action
         if (ACTION_EXIT == action) {
             Log.i(TAG, "Exit app requested by notification action")
+            com.nutomic.syncthingandroid.util.JobUtils.exit(this)
             stopService(Intent(this, SyncthingService::class.java))
             finishAndRemoveTask()
         }
@@ -464,6 +467,7 @@ class MainActivity : SyncthingActivity(), OnServiceStateChangeListener {
             return
         }
         Log.i(TAG, "Exiting app on user request")
+        com.nutomic.syncthingandroid.util.JobUtils.exit(this)
         stopService(Intent(this, SyncthingService::class.java))
         finishAndRemoveTask()
     }

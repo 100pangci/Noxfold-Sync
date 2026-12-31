@@ -1055,4 +1055,28 @@
 
     <string name="hide_from_recents_title">Nascondi dalle app recenti</string>
     <string name="hide_from_recents_summary">Nasconde l’app dall’elenco delle attività recenti mentre la sincronizzazione in background continua. Puoi aprirla dal launcher o dalla notifica.</string>
+
+    <!-- Smart sync -->
+    <string name="smart_title">Sincronizzazione intelligente</string>
+    <string name="smart_summary">Sincronizza alla modifica dei file e verifica periodicamente gli aggiornamenti. Il motore si sospende in caso di inattività.</string>
+    <string name="smart_schedule_paused">La sincronizzazione intelligente sospende questa pianificazione. Disattivala per ripristinare le impostazioni precedenti.</string>
+    <string name="smart_wifi">Verifica le modifiche alla connessione alle reti Wi-Fi selezionate</string>
+    <string name="smart_charging">Ignora il livello minimo della batteria durante la ricarica</string>
+    <string name="smart_once">Sincronizza una volta</string>
+    <string name="smart_debounce">Attesa dopo le modifiche locali (s)</string>
+    <string name="smart_idle">Inattività prima della sospensione (s)</string>
+    <string name="smart_interval">Intervallo di verifica remota (min)</string>
+    <string name="smart_offline">Attesa dei dispositivi remoti (min)</string>
+    <string name="smart_battery">Livello minimo della batteria (%)</string>
+    <string name="smart_restore">Ripristina i valori predefiniti</string>
+    <string name="smart_waiting">In attesa delle condizioni di esecuzione</string>
+    <string name="smart_low_battery">Sincronizzazione sospesa per batteria scarica</string>
+    <string name="smart_incomplete">Sincronizzazione incompleta</string>
+    <string name="smart_accepted">Sincronizzazione richiesta</string>
+    <string name="smart_blocked">Le condizioni di esecuzione impediscono la sincronizzazione</string>
+    <string name="smart_no_folders">Nessuna cartella condivisa disponibile</string>
+    <string name="smart_sleeping">Motore di sincronizzazione sospeso</string>
+    <string name="smart_running">Verifica delle modifiche e sincronizzazione</string>
+    <string name="saf_import_unsafe">Importazione sospesa. Ripristina l’accesso alla cartella SAF originale e attendi che vengano salvate le modifiche in sospeso, quindi riprova.</string>
+    <string name="saf_remap_unsafe">Questa cartella contiene modifiche in sospeso. Autorizza di nuovo l’accesso alla cartella originale e attendi il completamento del salvataggio.</string>
 </resources>

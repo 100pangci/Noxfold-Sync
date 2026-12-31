@@ -1055,4 +1055,28 @@
 
     <string name="hide_from_recents_title">Masquer des applications récentes</string>
     <string name="hide_from_recents_summary">Masque l’application de la liste des tâches récentes tout en poursuivant la synchronisation en arrière-plan. Vous pouvez l’ouvrir depuis le lanceur ou la notification.</string>
+
+    <!-- Smart sync -->
+    <string name="smart_title">Synchronisation intelligente</string>
+    <string name="smart_summary">Synchronise les fichiers modifiés et vérifie régulièrement les mises à jour. Le moteur se met en veille après une période d’inactivité.</string>
+    <string name="smart_schedule_paused">La synchronisation intelligente suspend cette planification. Désactivez-la pour rétablir ces réglages.</string>
+    <string name="smart_wifi">Vérifier les changements à la connexion aux réseaux Wi-Fi sélectionnés</string>
+    <string name="smart_charging">Ignorer le seuil de batterie pendant la charge</string>
+    <string name="smart_once">Synchroniser une fois</string>
+    <string name="smart_debounce">Délai après un changement local (s)</string>
+    <string name="smart_idle">Inactivité avant la mise en veille (s)</string>
+    <string name="smart_interval">Intervalle des vérifications à distance (min)</string>
+    <string name="smart_offline">Attente des appareils distants (min)</string>
+    <string name="smart_battery">Niveau de batterie minimal (%)</string>
+    <string name="smart_restore">Rétablir les valeurs par défaut</string>
+    <string name="smart_waiting">En attente des conditions d’exécution</string>
+    <string name="smart_low_battery">Synchronisation suspendue pour batterie faible</string>
+    <string name="smart_incomplete">Synchronisation inachevée</string>
+    <string name="smart_accepted">Synchronisation demandée</string>
+    <string name="smart_blocked">Les conditions d’exécution empêchent la synchronisation</string>
+    <string name="smart_no_folders">Aucun dossier partagé disponible</string>
+    <string name="smart_sleeping">Moteur de synchronisation en veille</string>
+    <string name="smart_running">Vérification des changements et synchronisation</string>
+    <string name="saf_import_unsafe">Importation suspendue. Rétablissez l’accès au dossier SAF d’origine et attendez la fin de l’écriture des modifications en attente, puis réessayez.</string>
+    <string name="saf_remap_unsafe">Ce dossier contient des modifications en attente. Autorisez de nouveau l’accès au dossier d’origine et attendez la fin de l’écriture.</string>
 </resources>

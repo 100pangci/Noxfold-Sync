@@ -1055,4 +1055,28 @@
 
     <string name="hide_from_recents_title">Dölj från senaste appar</string>
     <string name="hide_from_recents_summary">Dölj appen från listan över senaste uppgifter medan synkroniseringen fortsätter i bakgrunden. Öppna den från appstartaren eller aviseringen.</string>
+
+    <!-- Smart sync -->
+    <string name="smart_title">Smart synkronisering</string>
+    <string name="smart_summary">Synkroniserar när filer ändras och söker regelbundet efter ändringar. Motorn vilar vid inaktivitet.</string>
+    <string name="smart_schedule_paused">Smart synkronisering pausar schemat. Stäng av funktionen för att återställa inställningarna.</string>
+    <string name="smart_wifi">Sök efter ändringar vid anslutning till valda Wi-Fi-nätverk</string>
+    <string name="smart_charging">Ignorera lägsta batterinivå under laddning</string>
+    <string name="smart_once">Synkronisera en gång</string>
+    <string name="smart_debounce">Väntetid efter lokala ändringar (s)</string>
+    <string name="smart_idle">Inaktivitet före vila (s)</string>
+    <string name="smart_interval">Intervall för fjärrkontroll (min)</string>
+    <string name="smart_offline">Väntetid på andra enheter (min)</string>
+    <string name="smart_battery">Lägsta batterinivå (%)</string>
+    <string name="smart_restore">Återställ standardvärden</string>
+    <string name="smart_waiting">Väntar på körvillkor</string>
+    <string name="smart_low_battery">Synkronisering pausad på grund av låg batterinivå</string>
+    <string name="smart_incomplete">Synkronisering ej slutförd</string>
+    <string name="smart_accepted">Synkronisering begärd</string>
+    <string name="smart_blocked">Körvillkoren förhindrar synkronisering</string>
+    <string name="smart_no_folders">Inga delade mappar tillgängliga</string>
+    <string name="smart_sleeping">Synkroniseringsmotorn vilar</string>
+    <string name="smart_running">Söker efter ändringar och synkroniserar</string>
+    <string name="saf_import_unsafe">Importen har pausats. Återställ åtkomsten till den ursprungliga SAF-mappen och vänta tills alla väntande ändringar har sparats. Försök sedan igen.</string>
+    <string name="saf_remap_unsafe">Den här mappen har väntande ändringar. Tillåt åtkomst till den ursprungliga mappen igen och vänta tills ändringarna har sparats.</string>
 </resources>

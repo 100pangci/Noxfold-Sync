@@ -200,6 +200,7 @@ fun DeviceEditScreen(
                 navigator.navigateBack()
                 return@LaunchedEffect
             }
+            found.paused = configRouter.userPause(Constants.PREF_OBJECT_PREFIX_DEVICE + found.deviceID, found.paused)
             found
         }
         device = d
@@ -424,9 +425,10 @@ fun DeviceEditScreen(
 
                 // All required live models are loaded before the first write.
                 // A failed/missing read above leaves the editor and draft intact.
-                folderUpdates.forEach { configRouter.updateFolder(api, it) }
+                folderUpdates.forEach { configRouter.editFolderAndWait(api, it, pause = null) }
                 if (isCreate || holder.needsUpdate) {
-                    configRouter.updateDevice(api, mergedDevice)
+                    configRouter.editDeviceAndWait(api, mergedDevice,
+                        editedDevice.paused.takeIf { isCreate || it != baseline?.paused })
                     if (!isCreate) {
                         preferences.edit().putBoolean(
                             Constants.DYN_PREF_OBJECT_CUSTOM_SYNC_CONDITIONS(
@@ -572,8 +574,16 @@ fun DeviceEditScreen(
             message = stringResource(R.string.remove_device_confirm),
             onConfirm = {
                 showDeleteDialog = false
-                configRouter.removeDevice(api, device?.deviceID)
-                navigator.navigateBack()
+                scope.launch {
+                    try {
+                        configRouter.removeDeviceAndWait(api, device?.deviceID ?: return@launch)
+                        navigator.navigateBack()
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        Toast.makeText(context, R.string.state_loading, Toast.LENGTH_SHORT).show()
+                    }
+                }
             },
             onDismiss = { showDeleteDialog = false }
         )

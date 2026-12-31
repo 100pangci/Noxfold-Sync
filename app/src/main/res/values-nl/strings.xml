@@ -1055,4 +1055,28 @@
 
     <string name="hide_from_recents_title">Verbergen in recente apps</string>
     <string name="hide_from_recents_summary">Verberg de app uit de lijst met recente taken terwijl de synchronisatie op de achtergrond doorgaat. Open de app via de launcher of de melding.</string>
+
+    <!-- Smart sync -->
+    <string name="smart_title">Slim synchroniseren</string>
+    <string name="smart_summary">Synchroniseert bij bestandswijzigingen en controleert periodiek op updates. De synchronisatie-engine slaapt bij inactiviteit.</string>
+    <string name="smart_schedule_paused">Slim synchroniseren pauzeert dit schema. Schakel de functie uit om deze instellingen te herstellen.</string>
+    <string name="smart_wifi">Op wijzigingen controleren bij verbinding met geselecteerde wifinetwerken</string>
+    <string name="smart_charging">Minimaal batterijniveau negeren tijdens het opladen</string>
+    <string name="smart_once">Eenmaal synchroniseren</string>
+    <string name="smart_debounce">Wachttijd na lokale wijzigingen (s)</string>
+    <string name="smart_idle">Inactiviteit vóór slaapstand (s)</string>
+    <string name="smart_interval">Controle-interval voor andere apparaten (min)</string>
+    <string name="smart_offline">Wachttijd op andere apparaten (min)</string>
+    <string name="smart_battery">Minimaal batterijniveau (%)</string>
+    <string name="smart_restore">Standaardwaarden herstellen</string>
+    <string name="smart_waiting">Wachten op startvoorwaarden</string>
+    <string name="smart_low_battery">Synchronisatie gepauzeerd wegens laag batterijniveau</string>
+    <string name="smart_incomplete">Synchronisatie niet voltooid</string>
+    <string name="smart_accepted">Synchronisatie aangevraagd</string>
+    <string name="smart_blocked">Startvoorwaarden verhinderen synchronisatie</string>
+    <string name="smart_no_folders">Geen gedeelde mappen beschikbaar</string>
+    <string name="smart_sleeping">Synchronisatie-engine in slaapstand</string>
+    <string name="smart_running">Wijzigingen controleren en synchroniseren</string>
+    <string name="saf_import_unsafe">Importeren is gepauzeerd. Herstel de toegang tot de oorspronkelijke SAF-map en wacht tot alle openstaande wijzigingen zijn opgeslagen. Probeer het daarna opnieuw.</string>
+    <string name="saf_remap_unsafe">Deze map bevat nog niet opgeslagen wijzigingen. Geef opnieuw toegang tot de oorspronkelijke map en wacht tot de wijzigingen zijn opgeslagen.</string>
 </resources>

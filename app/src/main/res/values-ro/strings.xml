@@ -1055,4 +1055,28 @@
 
     <string name="hide_from_recents_title">Ascunde din aplicațiile recente</string>
     <string name="hide_from_recents_summary">Ascunde aplicația din lista de activități recente, în timp ce sincronizarea în fundal continuă. O puteți deschide din lansator sau din notificare.</string>
+
+    <!-- Smart sync -->
+    <string name="smart_title">Sincronizare inteligentă</string>
+    <string name="smart_summary">Sincronizează la modificarea fișierelor și verifică periodic schimbările. Motorul intră în repaus când este inactiv.</string>
+    <string name="smart_schedule_paused">Sincronizarea inteligentă suspendă această programare. Dezactivați-o pentru a restabili setările.</string>
+    <string name="smart_wifi">Verifică modificările la conectarea la rețelele Wi-Fi selectate</string>
+    <string name="smart_charging">Ignoră nivelul minim al bateriei în timpul încărcării</string>
+    <string name="smart_once">Sincronizează o dată</string>
+    <string name="smart_debounce">Așteptare după modificări locale (s)</string>
+    <string name="smart_idle">Inactivitate înainte de repaus (s)</string>
+    <string name="smart_interval">Interval de verificare la distanță (min)</string>
+    <string name="smart_offline">Așteptarea altor dispozitive (min)</string>
+    <string name="smart_battery">Nivel minim al bateriei (%)</string>
+    <string name="smart_restore">Restabilește valorile implicite</string>
+    <string name="smart_waiting">Se așteaptă condițiile de rulare</string>
+    <string name="smart_low_battery">Sincronizare suspendată din cauza bateriei descărcate</string>
+    <string name="smart_incomplete">Sincronizare incompletă</string>
+    <string name="smart_accepted">Sincronizare solicitată</string>
+    <string name="smart_blocked">Condițiile de rulare împiedică sincronizarea</string>
+    <string name="smart_no_folders">Niciun dosar partajat disponibil</string>
+    <string name="smart_sleeping">Motor de sincronizare în repaus</string>
+    <string name="smart_running">Se verifică modificările și se sincronizează</string>
+    <string name="saf_import_unsafe">Importul a fost întrerupt temporar. Restabilește accesul la dosarul SAF inițial și așteaptă salvarea modificărilor în așteptare, apoi încearcă din nou.</string>
+    <string name="saf_remap_unsafe">Acest dosar are modificări în așteptare. Acordă din nou acces la dosarul inițial și așteaptă finalizarea salvării.</string>
 </resources>

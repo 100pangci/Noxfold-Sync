@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 
 import java.io.File
+import java.nio.file.Files
 
 import android.os.FileObserver
 
@@ -68,7 +69,7 @@ internal fun interface DirectoryWatchFactory {
     fun create(directory: File, onEvent: (event: Int, path: String?) -> Unit): DirectoryWatch
 }
 
-private object AndroidDirectoryWatchFactory : DirectoryWatchFactory {
+internal object AndroidDirectoryWatchFactory : DirectoryWatchFactory {
     private const val WATCH_MASK = FileObserver.CREATE or
         FileObserver.DELETE or
         FileObserver.MOVED_FROM or
@@ -83,17 +84,19 @@ private object AndroidDirectoryWatchFactory : DirectoryWatchFactory {
         directory: File,
         onEvent: (event: Int, path: String?) -> Unit,
     ): DirectoryWatch {
+        // Do not accidentally resolve the callback to FileObserver.onEvent itself.
+        val callback = onEvent
         val observer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             object : FileObserver(directory, WATCH_MASK) {
                 override fun onEvent(event: Int, path: String?) {
-                    onEvent(event, path)
+                    callback(event, path)
                 }
             }
         } else {
             @Suppress("DEPRECATION")
             object : FileObserver(directory.absolutePath, WATCH_MASK) {
                 override fun onEvent(event: Int, path: String?) {
-                    onEvent(event, path)
+                    callback(event, path)
                 }
             }
         }
@@ -185,6 +188,7 @@ internal class ForwardedTreeObserver(
         if (!running()) {
             return
         }
+        if (path != null && isSyncthingInternalName(path)) return
         // The event path is deliberately not trusted for correctness. It is only useful for
         // refreshing the per-directory registry; P1 may also use it as a dirty subtree hint.
         onChangeHint(relativePath(watchedDirectory, path))
@@ -222,7 +226,9 @@ internal class ForwardedTreeObserver(
         }
         val result = LinkedHashSet<File>()
         fun walk(current: File) {
-            if (!current.isDirectory || !result.add(current)) {
+            if (!current.isDirectory || Files.isSymbolicLink(current.toPath()) ||
+                result.size >= MAX_WATCHES || !result.add(current)
+            ) {
                 return
             }
             current.listFiles()?.forEach { child ->
@@ -233,5 +239,9 @@ internal class ForwardedTreeObserver(
         }
         walk(directory)
         return result
+    }
+
+    private companion object {
+        const val MAX_WATCHES = 512
     }
 }

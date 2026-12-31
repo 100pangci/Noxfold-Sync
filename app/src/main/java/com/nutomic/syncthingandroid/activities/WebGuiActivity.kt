@@ -176,12 +176,16 @@ class WebGuiActivity : SyncthingActivity(), SyncthingService.OnServiceStateChang
     }
 
     override fun onPause() {
+        service?.webVisible = false
+        service?.evaluateRunConditions()
         webView?.onPause()
         super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
+        service?.webVisible = true
+        service?.evaluateRunConditions()
         webView?.onResume()
     }
 
@@ -258,6 +262,8 @@ class WebGuiActivity : SyncthingActivity(), SyncthingService.OnServiceStateChang
     private fun registerServiceListener(service: SyncthingService) {
         unregisterServiceListener()
         registeredService = service
+        service.webVisible = true
+        service.evaluateRunConditions()
         service.registerOnServiceStateChangeListener(this)
     }
 
