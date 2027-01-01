@@ -1,34 +1,34 @@
 package com.nutomic.syncthingandroid.ui.screens.onboarding
 
 import android.content.res.Configuration
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -38,17 +38,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -57,10 +57,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nutomic.syncthingandroid.R
 import com.nutomic.syncthingandroid.ui.adaptive.AdaptiveContent
-import com.nutomic.syncthingandroid.ui.adaptive.AdaptiveHeightClass
-import com.nutomic.syncthingandroid.ui.adaptive.AdaptiveWidthClass
 import com.nutomic.syncthingandroid.ui.adaptive.adaptiveHeightClass
+import com.nutomic.syncthingandroid.ui.adaptive.AdaptiveHeightClass
 import com.nutomic.syncthingandroid.ui.adaptive.adaptiveWidthClass
+import com.nutomic.syncthingandroid.ui.adaptive.AdaptiveWidthClass
 import com.nutomic.syncthingandroid.ui.adaptive.rememberWindowSizeClass
 import com.nutomic.syncthingandroid.util.isTelevision
 
@@ -203,16 +203,20 @@ private fun PortraitScaffoldContent(
                     Icon(
                         imageVector = icon.imageVector,
                         contentDescription = null,
-                        modifier = Modifier.size(iconSize),
-                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(iconSize)
+                            .background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
+                            .padding(14.dp),
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
                 }
                 OnboardingIcon.Logo -> {
                     Icon(
                         painter = painterResource(R.drawable.ic_monochrome_ui),
                         contentDescription = null,
-                        modifier = Modifier.size(iconSize),
-                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(iconSize)
+                            .background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
+                            .padding(14.dp),
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
                 }
             }
@@ -297,7 +301,10 @@ private fun LandscapeScaffoldContent(
             .padding(16.dp)
     ) {
         Column(
-            modifier = Modifier.weight(2f).fillMaxHeight(),
+            modifier = Modifier.weight(2f).fillMaxHeight()
+                .background(MaterialTheme.colorScheme.surfaceContainerLow, MaterialTheme.shapes.medium)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
@@ -306,16 +313,20 @@ private fun LandscapeScaffoldContent(
                     Icon(
                         imageVector = icon.imageVector,
                         contentDescription = null,
-                        modifier = Modifier.size(iconSize),
-                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(iconSize)
+                            .background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
+                            .padding(14.dp),
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
                 }
                 OnboardingIcon.Logo -> {
                     Icon(
                         painter = painterResource(R.drawable.ic_monochrome_ui),
                         contentDescription = null,
-                        modifier = Modifier.size(iconSize),
-                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(iconSize)
+                            .background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
+                            .padding(14.dp),
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
                 }
             }
@@ -354,8 +365,8 @@ private fun LandscapeScaffoldContent(
                     text = description,
                     style = descriptionStyle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.widthIn(max = 560.dp),
+                    textAlign = TextAlign.Start,
+                    modifier = Modifier.widthIn(max = 560.dp).padding(horizontal = 16.dp),
                 )
             }
 
@@ -456,7 +467,7 @@ private fun PageIndicator(
             val selected = index == pageIndex
             Box(
                 modifier = Modifier
-                    .size(if (selected) 10.dp else 8.dp)
+                    .width(if (selected) 24.dp else 8.dp).height(8.dp)
                     .background(
                         color = if (selected) {
                             MaterialTheme.colorScheme.primary

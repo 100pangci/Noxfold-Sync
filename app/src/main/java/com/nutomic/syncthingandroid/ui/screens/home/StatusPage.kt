@@ -1,32 +1,44 @@
 package com.nutomic.syncthingandroid.ui.screens.home
 
+import android.util.Log
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.RadioButton
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Autorenew
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.Warning
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -37,24 +49,24 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.nutomic.syncthingandroid.R
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nutomic.syncthingandroid.model.Connection
 import com.nutomic.syncthingandroid.model.SystemStatus
+import com.nutomic.syncthingandroid.R
 import com.nutomic.syncthingandroid.service.Constants
 import com.nutomic.syncthingandroid.service.RunConditionEvents
 import com.nutomic.syncthingandroid.service.SyncthingService
-import com.nutomic.syncthingandroid.ui.LocalServiceState
-import com.nutomic.syncthingandroid.ui.LocalSyncthingService
 import com.nutomic.syncthingandroid.ui.appPreferences
 import com.nutomic.syncthingandroid.ui.components.AppCard
+import com.nutomic.syncthingandroid.ui.LocalServiceState
+import com.nutomic.syncthingandroid.ui.LocalSyncthingService
 import com.nutomic.syncthingandroid.util.Util
-import android.util.Log
 import java.io.IOException
+import java.text.NumberFormat
+import java.util.concurrent.TimeUnit
+import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
-import java.text.NumberFormat
-import java.util.Locale
-import java.util.concurrent.TimeUnit
 
 private const val TAG = "StatusPage"
 
@@ -169,11 +181,28 @@ fun StatusPage(
                     SyncthingService.State.ERROR ->
                         stringResource(R.string.syncthing_has_crashed)
                 }
-                Text(
-                    text = stateTitle,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
-                )
+                val stateIcon = when (serviceState) {
+                    SyncthingService.State.ERROR -> Icons.Outlined.Warning
+                    SyncthingService.State.DISABLED -> Icons.Outlined.Pause
+                    SyncthingService.State.ACTIVE ->
+                        if (totalSyncCompletion == -1) Icons.Outlined.Check else Icons.Outlined.Autorenew
+                    else -> Icons.Outlined.Autorenew
+                }
+                val error = serviceState == SyncthingService.State.ERROR
+                val colors = MaterialTheme.colorScheme
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(
+                        stateIcon, null,
+                        tint = if (error) colors.onErrorContainer else colors.onPrimaryContainer,
+                        modifier = Modifier.size(44.dp)
+                            .background(if (error) colors.errorContainer else colors.primaryContainer, CircleShape)
+                            .padding(10.dp),
+                    )
+                    Text(stateTitle, style = MaterialTheme.typography.titleLarge)
+                }
                 if (serviceState == SyncthingService.State.ACTIVE && totalSyncCompletion != -1) {
                     LinearProgressIndicator(
                         progress = { totalSyncCompletion / 100f },
@@ -182,17 +211,14 @@ fun StatusPage(
                     )
                 }
                 if (serviceState == SyncthingService.State.ACTIVE || serviceState == SyncthingService.State.DISABLED) {
-                    val explanation = service?.reasonFlow?.collectAsStateWithLifecycle()?.value?.trim()?.replace("\n", "\n- ") ?: ""
-                    Text(
-                        text = stringResource(R.string.reason),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "- " + explanation,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    val explanation = service?.reasonFlow?.collectAsStateWithLifecycle()?.value.orEmpty().trim()
+                    if (explanation.isNotEmpty()) {
+                        Text(
+                            text = explanation,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }
@@ -218,7 +244,7 @@ fun StatusPage(
                             fontWeight = FontWeight.SemiBold
                         )
                         stats.chunked(2).forEach { rowItems ->
-                            Row {
+                            Row(Modifier.height(IntrinsicSize.Min)) {
                                 StatCell(
                                     label = rowItems[0].first,
                                     value = rowItems[0].second,
@@ -233,8 +259,6 @@ fun StatusPage(
                                         value = rowItems[1].second,
                                         modifier = Modifier.weight(1f)
                                     )
-                                } else {
-                                    Spacer(Modifier.weight(1f))
                                 }
                             }
                         }
@@ -243,71 +267,86 @@ fun StatusPage(
             }
         }
 
-        // Run decision picker: segmented buttons. All segments share a fixed
-        // two-line height so long labels cannot stretch individual segments
-        // out of alignment, and the check mark gets a small inset so it does
-        // not hug the leading edge.
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
             val labels = listOf(
                 stringResource(R.string.button_follow_run_conditions),
                 stringResource(R.string.button_force_start),
                 stringResource(R.string.button_force_stop)
             )
-            labels.forEachIndexed { index, rawLabel ->
-                // Split "MAIN\nSUB" resources so every segment renders a
-                // uniform title + subtitle pair (or title only).
-                val labelLines = rawLabel.split("\n")
-                SegmentedButton(
-                    selected = forceStartStopState == index,
-                    onClick = {
-                        forceStartStopState = index
-                        preferences.edit()
-                            .putInt(Constants.PREF_BTNSTATE_FORCE_START_STOP, index)
-                            .apply()
-                        // Notify RunConditionMonitor that the decision changed.
-                        RunConditionEvents.requestUpdateShouldRunDecision()
-                    },
-                    shape = SegmentedButtonDefaults.itemShape(index = index, count = labels.size),
-                    // Custom icon slot: draw the check mark (with a small
-                    // inset so it clears the leading edge) only when this
-                    // segment is selected; nothing otherwise.
-                    icon = {
-                        if (forceStartStopState == index) {
-                            Icon(
-                                Icons.Outlined.Check,
-                                contentDescription = null,
-                                modifier = Modifier
-                                    .padding(start = 12.dp)
-                                    .size(16.dp)
-                            )
+            fun selectMode(index: Int) {
+                forceStartStopState = index
+                preferences.edit().putInt(Constants.PREF_BTNSTATE_FORCE_START_STOP, index).apply()
+                RunConditionEvents.requestUpdateShouldRunDecision()
+            }
+            if (maxWidth < 340.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)) {
+                AppCard {
+                    Column(Modifier.selectableGroup()) {
+                        labels.forEachIndexed { index, label ->
+                            val selected = forceStartStopState == index
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .selectable(selected, role = Role.RadioButton) { selectMode(index) }
+                                    .heightIn(min = 52.dp)
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                RadioButton(selected, onClick = null)
+                                Text(label, style = MaterialTheme.typography.bodyMedium)
+                            }
                         }
-                    },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 40.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center
+                    }
+                }
+            } else SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                labels.forEachIndexed { index, rawLabel ->
+                    // Split "MAIN\nSUB" resources so every segment renders a
+                    // uniform title + subtitle pair (or title only).
+                    val labelLines = rawLabel.split("\n")
+                    SegmentedButton(
+                        selected = forceStartStopState == index,
+                        onClick = { selectMode(index) },
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = labels.size),
+                        // Custom icon slot: draw the check mark (with a small
+                        // inset so it clears the leading edge) only when this
+                        // segment is selected; nothing otherwise.
+                        icon = {
+                            if (forceStartStopState == index) {
+                                Icon(
+                                    Icons.Outlined.Check,
+                                    contentDescription = null,
+                                    modifier = Modifier
+                                        .padding(start = 12.dp)
+                                        .size(16.dp)
+                                )
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Text(
-                            text = labelLines[0],
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                        )
-                        if (labelLines.size > 1) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 40.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center
+                        ) {
                             Text(
-                                text = labelLines[1],
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                text = labelLines[0],
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
                                 textAlign = TextAlign.Center,
                                 maxLines = 1,
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                             )
+                            if (labelLines.size > 1) {
+                                Text(
+                                    text = labelLines[1],
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -333,8 +372,8 @@ private fun StatCell(
         )
         Text(
             text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold
         )
     }
 }

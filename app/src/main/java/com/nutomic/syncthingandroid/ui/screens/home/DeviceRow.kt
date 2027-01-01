@@ -2,11 +2,15 @@ package com.nutomic.syncthingandroid.ui.screens.home
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -15,14 +19,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nutomic.syncthingandroid.R
-import com.nutomic.syncthingandroid.ui.theme.StatusBadge
+import com.nutomic.syncthingandroid.ui.components.ItemIcon
+import com.nutomic.syncthingandroid.ui.theme.StatusLabel
 
 /**
  * Max folder names shown before the list collapses behind a "+N" expander.
@@ -39,7 +44,8 @@ internal fun DeviceRowContent(
     selected: Boolean = false,
     onEdit: (DeviceUiModel) -> Unit,
 ) {
-    Column(
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
             .fillMaxWidth()
             .background(
@@ -49,6 +55,8 @@ internal fun DeviceRowContent(
             .clickable { onEdit(model) }
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
+        ItemIcon(Icons.Outlined.Devices)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 text = model.displayName,
                 style = MaterialTheme.typography.titleMedium,
@@ -112,8 +120,7 @@ internal fun DeviceRowContent(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Spacer(Modifier.height(4.dp))
-            StatusBadge(text = model.statusText, kind = model.statusKind)
+            StatusLabel(text = model.statusText, kind = model.statusKind)
             if (model.isSyncing) {
                 Spacer(Modifier.height(6.dp))
                 LinearProgressIndicator(
@@ -122,5 +129,6 @@ internal fun DeviceRowContent(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
+        }
     }
 }

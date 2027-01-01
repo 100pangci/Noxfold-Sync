@@ -30,7 +30,9 @@ An intensive rewrite on top of [researchxxl/Syncthing-Fork](https://github.com/r
 
 ### Full UI Rewrite
 - The legacy Java/View UI has been completely rewritten with **Jetpack Compose + Material 3**, using a single-Activity **Navigation 3** architecture
-- The folders / devices / status pages moved to a bottom navigation bar
+- Folders, devices and status use bottom navigation on narrow screens and a side rail on wide screens. A dot and text show sync status. Tap + to add a folder or device.
+- Settings groups related options under a compact toolbar. Wide screens can show categories and details side by side.
+- Save folder and device edits from the top right. Run options on the status page stack vertically on narrow screens or with larger text.
 - All legacy View code and resources removed
 
 ### New Features
