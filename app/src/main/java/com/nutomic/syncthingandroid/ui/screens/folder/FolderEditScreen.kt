@@ -9,7 +9,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
@@ -19,7 +18,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
@@ -34,7 +32,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -57,7 +54,6 @@ import com.nutomic.syncthingandroid.service.SyncthingService
 import com.nutomic.syncthingandroid.ui.LocalServiceState
 import com.nutomic.syncthingandroid.ui.LocalSyncthingService
 import com.nutomic.syncthingandroid.ui.adaptive.AdaptiveContent
-import com.nutomic.syncthingandroid.ui.adaptive.adaptiveContentSideInset
 import com.nutomic.syncthingandroid.ui.appPreferences
 import com.nutomic.syncthingandroid.ui.dialogs.ConfirmDialog
 import com.nutomic.syncthingandroid.ui.nav.AppNavigator
@@ -68,7 +64,6 @@ import com.nutomic.syncthingandroid.util.ConfigRouter
 import com.nutomic.syncthingandroid.util.ConfigXml
 import com.nutomic.syncthingandroid.util.FileUtils
 import com.nutomic.syncthingandroid.util.deepCopy
-import com.nutomic.syncthingandroid.util.isTelevision
 
 private const val TAG = "FolderEditScreen"
 
@@ -328,33 +323,15 @@ fun FolderEditScreen(
             },
         )
     }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val contentSideInset = adaptiveContentSideInset(
-            availableWidth = maxWidth,
-            isTelevision = LocalConfiguration.current.isTelevision,
-        )
+    Box(Modifier.fillMaxSize()) {
         Scaffold(
             topBar = {
                 FolderEditTopBar(
                     holder = holder, isCreate = isCreate,
                     onDiscardChanges = { showDiscardDialog = true },
                     onDelete = { showDeleteDialog = true },
+                    onSave = if (f == null) null else ({ saveFolder() }),
                 )
-            },
-            floatingActionButton = {
-                if (f != null) {
-                    FloatingActionButton(
-                        onClick = { saveFolder() },
-                        modifier = Modifier
-                            .imePadding()
-                            .padding(end = contentSideInset),
-                    ) {
-                        Icon(
-                            Icons.Outlined.Save,
-                            stringResource(if (isCreate) R.string.create else R.string.save_title)
-                        )
-                    }
-                }
             }
         ) { innerPadding ->
             AdaptiveContent {
@@ -398,6 +375,7 @@ private fun FolderEditTopBar(
     isCreate: Boolean,
     onDiscardChanges: () -> Unit,
     onDelete: () -> Unit,
+    onSave: (() -> Unit)?,
 ) {
     val navigator = LocalAppNavigator.current
     TopAppBar(
@@ -417,6 +395,11 @@ private fun FolderEditTopBar(
             if (!isCreate) {
                 IconButton(onClick = onDelete) {
                     Icon(Icons.Outlined.Delete, stringResource(R.string.delete_folder))
+                }
+            }
+            if (onSave != null) {
+                IconButton(onClick = onSave, enabled = !holder.isSaving) {
+                    Icon(Icons.Outlined.Save, stringResource(if (isCreate) R.string.create else R.string.save_title))
                 }
             }
         }
@@ -445,8 +428,6 @@ private fun FolderEditBody(
             .padding(innerPadding)
             // Keep the scrollable viewport above the IME so a focused field at the
             // bottom (ignore patterns) is scrolled into view by Compose itself.
-            // Without this the system pans the whole window as a fallback and the
-            // FAB's own imePadding double-counts, pushing it far above the keyboard.
             .imePadding()
     ) {
         if (folder != null) {

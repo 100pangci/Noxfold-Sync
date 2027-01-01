@@ -1,16 +1,17 @@
 package com.nutomic.syncthingandroid.ui.screens.home
 
 import android.content.Context
-import com.nutomic.syncthingandroid.R
 import com.nutomic.syncthingandroid.model.Device
+import com.nutomic.syncthingandroid.R
 import com.nutomic.syncthingandroid.service.Constants
 import com.nutomic.syncthingandroid.service.RestApi
 import com.nutomic.syncthingandroid.ui.appPreferences
 import com.nutomic.syncthingandroid.ui.theme.StatusKind
 import com.nutomic.syncthingandroid.util.Util
+import java.time.Instant
+import java.time.ZonedDateTime
 
 private const val ACTIVE_SYNC_BITS_PER_SECOND_THRESHOLD = 50L * 1024 * 8
-private const val TIMESTAMP_NEVER_SEEN = "1970-01-01T00:00:00Z"
 
 /**
  * Immutable, precomputed view data for one device list card (see [FolderUiModel]).
@@ -53,9 +54,13 @@ fun buildDeviceUiModels(
             val deviceLastSeen = preferences.getString(
                 Constants.PREF_CACHE_DEVICE_LASTSEEN_PREFIX + device.deviceID, ""
             ) ?: ""
+            // Syncthing can serialize the epoch with a local UTC offset.
+            val neverSeen = deviceLastSeen.isBlank() ||
+                runCatching { ZonedDateTime.parse(deviceLastSeen).toInstant() }.getOrNull()
+                    .let { it == null || it == Instant.EPOCH }
             val lastSeenText = resources.getString(
                 R.string.device_last_seen,
-                if (deviceLastSeen.isEmpty() || deviceLastSeen == TIMESTAMP_NEVER_SEEN)
+                if (neverSeen)
                     resources.getString(R.string.device_last_seen_never)
                 else
                     Util.formatDateTime(deviceLastSeen)
