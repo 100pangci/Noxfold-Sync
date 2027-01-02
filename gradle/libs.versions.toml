@@ -11,7 +11,7 @@ version-code = "2020001"
 version-name = "2.2.0.1"
 
 # External SDK versions
-go_version = "1.27.4"
+go_version = "1.27.5"
 
 aboutLibraries = "15.3.0"
 activity = "1.13.0"
